@@ -27,7 +27,7 @@ export default async function RegisterPage({
   const initialRole = role === "mitra" ? "mitra" : "umkm";
 
   return (
-    <div className="min-h-[calc(100vh-5rem)] bg-ivory flex items-center justify-center py-6 sm:py-8 lg:py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-dvh bg-ivory flex items-center justify-center py-4 sm:py-6 lg:py-8 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-[720px] lg:max-w-[760px] overflow-hidden rounded-3xl sm:rounded-[2rem] border border-line bg-surface p-6 sm:p-10 lg:p-12 shadow-[0_24px_70px_-20px_rgba(15,61,46,0.08)]">
         <Suspense
           fallback={

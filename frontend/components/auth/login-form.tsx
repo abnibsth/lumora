@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2, Loader2, Info, X, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Info, X, ShieldCheck } from "lucide-react";
+import { Logo } from "@/components/layout/logo";
 import { buttonStyles } from "@/components/ui/button";
 import { PasswordInput } from "@/components/auth/password-input";
 import { loginApi } from "@/lib/api";
@@ -46,9 +47,15 @@ export function LoginForm({
     <div className="w-full max-w-[440px] sm:max-w-[460px] mx-auto space-y-6 sm:space-y-7">
       {/* Header Copy */}
       <div>
-        <div className="lg:hidden mb-3 inline-flex items-center gap-1.5 rounded-full border border-forest/15 bg-forest/[0.05] px-3 py-1 text-xs font-semibold text-forest">
-          <span className="size-1.5 rounded-full bg-forest" />
-          <span>LUMORA Platform</span>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <Logo />
+          <Link
+            href={ROUTES.home}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ivory/70 px-3.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-forest/30 hover:bg-ivory hover:text-forest"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>Kembali ke Beranda</span>
+          </Link>
         </div>
         <h2 className="font-display text-2xl sm:text-3xl lg:text-[2rem] font-semibold text-forest tracking-tight leading-tight">
           Selamat datang kembali.

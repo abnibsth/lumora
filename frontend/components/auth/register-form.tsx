@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2, Loader2, Sparkles, Building2, Store, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Sparkles, Building2, Store, ShieldCheck } from "lucide-react";
+import { Logo } from "@/components/layout/logo";
 import { buttonStyles } from "@/components/ui/button";
 import { PasswordInput } from "@/components/auth/password-input";
 import { RoleSelector } from "@/components/auth/role-selector";
@@ -88,6 +89,17 @@ export function RegisterForm({ initialRole = "umkm" }: { initialRole?: "umkm" | 
 
   return (
     <div className="w-full max-w-[620px] sm:max-w-[640px] mx-auto space-y-6 sm:space-y-7">
+      <div className="flex items-center justify-between gap-3">
+        <Logo />
+        <Link
+          href={ROUTES.home}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-ivory/70 px-3.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-forest/30 hover:bg-ivory hover:text-forest"
+        >
+          <ArrowLeft className="size-3.5" />
+          <span>Kembali ke Beranda</span>
+        </Link>
+      </div>
+
       {/* Dynamic Role Selector */}
       <RoleSelector
         role={role}

@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation";
 import { Footer } from "@/components/layout/footer";
-import { AuthFooter } from "@/components/auth/auth-footer";
 
 export function SiteFooter() {
   const pathname = usePathname();
@@ -13,9 +12,8 @@ export function SiteFooter() {
     pathname.startsWith("/register/");
 
   if (isAuthPage) {
-    return <AuthFooter key="auth-footer" />;
+    return null;
   }
 
   return <Footer key="main-footer" />;
 }
-
