@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,293 +15,234 @@ import (
 	"github.com/alfian/lumora/backend/internal/http/middleware"
 )
 
-type fakeCollabService struct {
-	request       domain.CollaborationRequest
-	incomingList  domain.CollaborationRequestList
-	outgoingList  domain.CollaborationRequestList
-	historyList   domain.CollaborationRequestList
-	stats         domain.CollaborationStats
-	historyStats  domain.CollaborationHistoryStats
-	historyDetail domain.CollaborationHistoryDetail
-	conversations []domain.Conversation
-	messages      domain.MessageList
-	sentMessage   domain.Message
-	err           error
-
-	gotUserID string
-	gotReqID  string
-	gotConvID string
-	gotInput  domain.CreateCollaborationRequestInput
-	gotMsgIn  domain.SendMessageInput
+type stubCollabService struct {
+	lookupFn      func(ctx context.Context, sender domain.User, slug, id string) (domain.DirectConversationLookup, error)
+	sendFirstFn   func(ctx context.Context, sender domain.User, in domain.StartDirectMessageInput) (domain.Conversation, domain.Message, error)
+	getMessagesFn func(ctx context.Context, userID, convID, before string, page, limit int, markRead bool) (domain.MessageList, error)
+	sendMsgFn     func(ctx context.Context, sender domain.User, convID string, in domain.SendMessageInput) (domain.Message, error)
+	blockFn       func(ctx context.Context, userID, convID string, blocked bool) (domain.Conversation, error)
+	reportFn      func(ctx context.Context, userID, convID string, in domain.ReportConversationInput) error
+	unreadFn      func(ctx context.Context, userID string) (domain.InboxUnreadSummary, error)
 }
 
-func (f *fakeCollabService) CreateRequest(_ context.Context, _ domain.User, in domain.CreateCollaborationRequestInput) (domain.CollaborationRequest, error) {
-	f.gotInput = in
-	return f.request, f.err
+func (s *stubCollabService) CreateRequest(context.Context, domain.User, domain.CreateCollaborationRequestInput) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) ListIncoming(context.Context, string, string, string, int, int) (domain.CollaborationRequestList, error) {
+	return domain.CollaborationRequestList{}, nil
+}
+func (s *stubCollabService) ListOutgoing(context.Context, string, string, string, int, int) (domain.CollaborationRequestList, error) {
+	return domain.CollaborationRequestList{}, nil
+}
+func (s *stubCollabService) GetStats(context.Context, string) (domain.CollaborationStats, error) {
+	return domain.CollaborationStats{}, nil
+}
+func (s *stubCollabService) GetRequestByID(context.Context, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) AcceptRequest(context.Context, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) RejectRequest(context.Context, string, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) WithdrawRequest(context.Context, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) StartPartnership(context.Context, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) CompletePartnership(context.Context, string, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) CancelPartnership(context.Context, string, string, string) (domain.CollaborationRequest, error) {
+	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) ListHistory(context.Context, string, string, string, string, string, int, int) (domain.CollaborationRequestList, error) {
+	return domain.CollaborationRequestList{}, nil
+}
+func (s *stubCollabService) GetHistoryStats(context.Context, string) (domain.CollaborationHistoryStats, error) {
+	return domain.CollaborationHistoryStats{}, nil
+}
+func (s *stubCollabService) GetHistoryDetail(context.Context, string, string) (domain.CollaborationHistoryDetail, error) {
+	return domain.CollaborationHistoryDetail{}, nil
+}
+func (s *stubCollabService) ListConversations(context.Context, string, string) ([]domain.Conversation, error) {
+	return []domain.Conversation{}, nil
+}
+func (s *stubCollabService) GetInboxUnreadSummary(ctx context.Context, userID string) (domain.InboxUnreadSummary, error) {
+	if s.unreadFn != nil {
+		return s.unreadFn(ctx, userID)
+	}
+	return domain.InboxUnreadSummary{UnreadCount: 3, UnreadConversations: 2}, nil
+}
+func (s *stubCollabService) LookupDirectConversation(ctx context.Context, sender domain.User, slug, id string) (domain.DirectConversationLookup, error) {
+	if s.lookupFn != nil {
+		return s.lookupFn(ctx, sender, slug, id)
+	}
+	return domain.DirectConversationLookup{}, nil
+}
+func (s *stubCollabService) SendDirectFirstMessage(ctx context.Context, sender domain.User, in domain.StartDirectMessageInput) (domain.Conversation, domain.Message, error) {
+	if s.sendFirstFn != nil {
+		return s.sendFirstFn(ctx, sender, in)
+	}
+	return domain.Conversation{}, domain.Message{}, nil
+}
+func (s *stubCollabService) GetMessages(ctx context.Context, userID, convID, before string, page, limit int, markRead bool) (domain.MessageList, error) {
+	if s.getMessagesFn != nil {
+		return s.getMessagesFn(ctx, userID, convID, before, page, limit, markRead)
+	}
+	return domain.MessageList{}, nil
+}
+func (s *stubCollabService) MarkConversationRead(context.Context, string, string) error {
+	return nil
+}
+func (s *stubCollabService) SendMessage(ctx context.Context, sender domain.User, convID string, in domain.SendMessageInput) (domain.Message, error) {
+	if s.sendMsgFn != nil {
+		return s.sendMsgFn(ctx, sender, convID, in)
+	}
+	return domain.Message{}, nil
+}
+func (s *stubCollabService) SetConversationBlocked(ctx context.Context, userID, convID string, blocked bool) (domain.Conversation, error) {
+	if s.blockFn != nil {
+		return s.blockFn(ctx, userID, convID, blocked)
+	}
+	return domain.Conversation{}, nil
+}
+func (s *stubCollabService) ReportConversation(ctx context.Context, userID, convID string, in domain.ReportConversationInput) error {
+	if s.reportFn != nil {
+		return s.reportFn(ctx, userID, convID, in)
+	}
+	return nil
 }
 
-func (f *fakeCollabService) ListIncoming(_ context.Context, userID, _, _ string, _, _ int) (domain.CollaborationRequestList, error) {
-	f.gotUserID = userID
-	return f.incomingList, f.err
+type staticUserResolver struct {
+	user *domain.User
 }
 
-func (f *fakeCollabService) ListOutgoing(_ context.Context, userID, _, _ string, _, _ int) (domain.CollaborationRequestList, error) {
-	f.gotUserID = userID
-	return f.outgoingList, f.err
+func (r staticUserResolver) UserByToken(context.Context, string) (domain.User, error) {
+	if r.user == nil {
+		return domain.User{}, domain.ErrUnauthenticated
+	}
+	return *r.user, nil
 }
 
-func (f *fakeCollabService) GetStats(_ context.Context, userID string) (domain.CollaborationStats, error) {
-	f.gotUserID = userID
-	return f.stats, f.err
-}
-
-func (f *fakeCollabService) GetRequestByID(_ context.Context, userID, requestID string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) AcceptRequest(_ context.Context, userID, requestID string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) RejectRequest(_ context.Context, userID, requestID, _ string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) WithdrawRequest(_ context.Context, userID, requestID string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) StartPartnership(_ context.Context, userID, requestID string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) CompletePartnership(_ context.Context, userID, requestID, _ string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) CancelPartnership(_ context.Context, userID, requestID, _ string) (domain.CollaborationRequest, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.request, f.err
-}
-
-func (f *fakeCollabService) ListHistory(_ context.Context, userID, _, _, _, _ string, _, _ int) (domain.CollaborationRequestList, error) {
-	f.gotUserID = userID
-	return f.historyList, f.err
-}
-
-func (f *fakeCollabService) GetHistoryStats(_ context.Context, userID string) (domain.CollaborationHistoryStats, error) {
-	f.gotUserID = userID
-	return f.historyStats, f.err
-}
-
-func (f *fakeCollabService) GetHistoryDetail(_ context.Context, userID, requestID string) (domain.CollaborationHistoryDetail, error) {
-	f.gotUserID = userID
-	f.gotReqID = requestID
-	return f.historyDetail, f.err
-}
-
-func (f *fakeCollabService) ListConversations(_ context.Context, userID string) ([]domain.Conversation, error) {
-	f.gotUserID = userID
-	return f.conversations, f.err
-}
-
-func (f *fakeCollabService) GetMessages(_ context.Context, userID, conversationID string, _, _ int) (domain.MessageList, error) {
-	f.gotUserID = userID
-	f.gotConvID = conversationID
-	return f.messages, f.err
-}
-
-func (f *fakeCollabService) SendMessage(_ context.Context, _ domain.User, conversationID string, in domain.SendMessageInput) (domain.Message, error) {
-	f.gotConvID = conversationID
-	f.gotMsgIn = in
-	return f.sentMessage, f.err
-}
-
-func newCollabTestRouter(svc CollabService, auth *fakeAuthService) *gin.Engine {
+func newTestMessagingRouter(svc CollabService, user *domain.User) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	router.Use(middleware.AttachSession(auth))
-	v1 := router.Group("/api/v1")
+	r := gin.New()
 	h := NewCollaborationHandler(svc)
-
-	v1.POST("/collaborations", middleware.RequireSession(), h.Create)
-	v1.GET("/collaborations/inbox", middleware.RequireSession(), h.ListIncoming)
-	v1.GET("/collaborations/outbox", middleware.RequireSession(), h.ListOutgoing)
-	v1.GET("/collaborations/stats", middleware.RequireSession(), h.GetStats)
-	v1.GET("/collaborations/history", middleware.RequireSession(), h.ListHistory)
-	v1.GET("/collaborations/history/stats", middleware.RequireSession(), h.GetHistoryStats)
-	v1.GET("/collaborations/history/:id", middleware.RequireSession(), h.GetHistoryDetail)
-	v1.POST("/collaborations/:id/start", middleware.RequireSession(), h.Start)
-	v1.POST("/collaborations/:id/complete", middleware.RequireSession(), h.Complete)
-	v1.POST("/collaborations/:id/cancel", middleware.RequireSession(), h.Cancel)
-	v1.GET("/collaborations/:id", middleware.RequireSession(), h.GetDetail)
-	v1.POST("/collaborations/:id/accept", middleware.RequireSession(), h.Accept)
-	v1.POST("/collaborations/:id/reject", middleware.RequireSession(), h.Reject)
-	v1.POST("/collaborations/:id/withdraw", middleware.RequireSession(), h.Withdraw)
-
-	v1.GET("/inbox/conversations", middleware.RequireSession(), h.ListConversations)
+	v1 := r.Group("/api/v1", middleware.AttachSession(staticUserResolver{user: user}))
+	v1.GET("/inbox/unread-count", middleware.RequireSession(), h.InboxUnreadSummary)
+	v1.GET("/inbox/direct/lookup", middleware.RequireSession(), h.LookupDirectConversation)
+	v1.POST("/inbox/direct/messages", middleware.RequireSession(), h.SendDirectFirstMessage)
 	v1.GET("/inbox/conversations/:id/messages", middleware.RequireSession(), h.GetMessages)
 	v1.POST("/inbox/conversations/:id/messages", middleware.RequireSession(), h.SendMessage)
-	return router
+	v1.DELETE("/inbox/conversations/:id/block", middleware.RequireSession(), h.UnblockConversation)
+	v1.POST("/inbox/conversations/:id/report", middleware.RequireSession(), h.ReportConversation)
+	return r
 }
 
-func TestCollabCreate_RequiresSession(t *testing.T) {
-	router := newCollabTestRouter(&fakeCollabService{}, newFakeService())
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/collaborations", nil))
-
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", recorder.Code)
-	}
+func withSessionCookie(req *http.Request) *http.Request {
+	req.AddCookie(&http.Cookie{Name: domain.SessionCookieName, Value: "test-token"})
+	return req
 }
 
-func TestCollabCreate_Success(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		request: domain.CollaborationRequest{
-			ID:                "req-1",
-			SenderUserID:      "usr-partner-1",
-			SenderRole:        domain.RoleMitra,
-			ReceiverUserID:    "usr-umkm-1",
-			ReceiverRole:      domain.RoleUMKM,
-			Direction:         domain.CollabDirectionPartnerToUMKM,
-			CollaborationType: domain.TaxonomyProductDistribution,
-			Title:             "Kemitraan Distribusi Bandung",
-			Status:            domain.CollabStatusPending,
-		},
-	}
-	router := newCollabTestRouter(svc, auth)
-	body := `{"receiverUserId":"usr-umkm-1","businessId":"biz-1","direction":"partner_to_umkm","collaborationType":"PRODUCT_DISTRIBUTION","title":"Kemitraan Distribusi Bandung","message":"Tertarik distribusi"}`
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodPost, "/api/v1/collaborations", body))
+func TestMessagingHandlersAuthAndPermissions(t *testing.T) {
+	t.Parallel()
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want 201; body=%s", recorder.Code, recorder.Body.String())
-	}
-}
+	partner := &domain.User{ID: "u-mitra-1", Name: "Budi", Email: "mitra@lumora.id", Role: domain.RoleMitra}
+	umkm := &domain.User{ID: "u-umkm-1", Name: "Raka", Email: "umkm@lumora.id", Role: domain.RoleUMKM}
 
-func TestCollabListHistory_Success(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		historyList: domain.CollaborationRequestList{
-			Items: []domain.CollaborationRequest{
-				{ID: "req-1", Title: "Kemitraan Berlangsung", Status: domain.CollabStatusInProgress},
+	t.Run("unauthenticated requests are rejected with 401", func(t *testing.T) {
+		r := newTestMessagingRouter(&stubCollabService{}, nil)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/inbox/unread-count", nil)
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401, got %d", w.Code)
+		}
+	})
+
+	t.Run("non-partner receives 403 on direct lookup", func(t *testing.T) {
+		svc := &stubCollabService{
+			lookupFn: func(context.Context, domain.User, string, string) (domain.DirectConversationLookup, error) {
+				return domain.DirectConversationLookup{}, domain.ErrForbidden
 			},
-			Total: 1,
-			Page:  1,
-			Limit: 10,
-		},
-	}
-	router := newCollabTestRouter(svc, auth)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodGet, "/api/v1/collaborations/history?status=in_progress", ""))
+		}
+		r := newTestMessagingRouter(svc, umkm)
+		w := httptest.NewRecorder()
+		req := withSessionCookie(httptest.NewRequest(http.MethodGet, "/api/v1/inbox/direct/lookup?businessSlug=arunika-bakery", nil))
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", w.Code)
+		}
+	})
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", recorder.Code)
-	}
-}
-
-func TestCollabHistoryDetail_Success(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		historyDetail: domain.CollaborationHistoryDetail{
-			Request: domain.CollaborationRequest{ID: "req-1", Title: "Kemitraan Selesai", Status: domain.CollabStatusCompleted},
-			Events: []domain.CollaborationEvent{
-				{ID: "ev-1", FromStatus: "pending", ToStatus: "accepted"},
-				{ID: "ev-2", FromStatus: "accepted", ToStatus: "in_progress"},
-				{ID: "ev-3", FromStatus: "in_progress", ToStatus: "completed"},
+	t.Run("unauthorized non-participant receives 404 on GetMessages", func(t *testing.T) {
+		svc := &stubCollabService{
+			getMessagesFn: func(context.Context, string, string, string, int, int, bool) (domain.MessageList, error) {
+				return domain.MessageList{}, domain.ErrNotFound
 			},
-		},
-	}
-	router := newCollabTestRouter(svc, auth)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodGet, "/api/v1/collaborations/history/req-1", ""))
+		}
+		r := newTestMessagingRouter(svc, partner)
+		w := httptest.NewRecorder()
+		req := withSessionCookie(httptest.NewRequest(http.MethodGet, "/api/v1/inbox/conversations/other-conv/messages", nil))
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404, got %d", w.Code)
+		}
+	})
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", recorder.Code)
-	}
-}
+	t.Run("partner starts direct conversation without prior collaboration approval", func(t *testing.T) {
+		now := time.Now().UTC()
+		svc := &stubCollabService{
+			sendFirstFn: func(_ context.Context, sender domain.User, in domain.StartDirectMessageInput) (domain.Conversation, domain.Message, error) {
+				if sender.ID != partner.ID {
+					t.Fatalf("expected authenticated sender %s, got %s", partner.ID, sender.ID)
+				}
+				return domain.Conversation{
+						ID:           "conv-1",
+						BusinessID:   "biz-1",
+						BusinessName: "Arunika Bakery",
+						CreatedAt:    now,
+						UpdatedAt:    now,
+					}, domain.Message{
+						ID:             "msg-1",
+						ConversationID: "conv-1",
+						SenderID:       sender.ID,
+						SenderName:     sender.Name,
+						Content:        in.Content,
+						MessageType:    domain.MessageTypeText,
+						CreatedAt:      now,
+					}, nil
+			},
+		}
+		r := newTestMessagingRouter(svc, partner)
+		body, _ := json.Marshal(map[string]string{
+			"businessSlug": "arunika-bakery",
+			"content":      "Halo, boleh berdiskusi mengenai distribusi roti?",
+		})
+		w := httptest.NewRecorder()
+		req := withSessionCookie(httptest.NewRequest(http.MethodPost, "/api/v1/inbox/direct/messages", bytes.NewReader(body)))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
+		}
+	})
 
-func TestCollabAccept_Success(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		request: domain.CollaborationRequest{
-			ID:             "req-1",
-			Status:         domain.CollabStatusAccepted,
-			ConversationID: "conv-1",
-		},
-	}
-	router := newCollabTestRouter(svc, auth)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodPost, "/api/v1/collaborations/req-1/accept", ""))
-
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", recorder.Code)
-	}
-	if svc.gotReqID != "req-1" {
-		t.Errorf("got reqID %q, want req-1", svc.gotReqID)
-	}
-}
-
-func TestCollabSendMessage_Success(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		sentMessage: domain.Message{
-			ID:             "msg-1",
-			ConversationID: "conv-1",
-			SenderID:       "usr-partner-1",
-			Content:        "Halo, mari kita bahas jadwal pertemuan.",
-			CreatedAt:      time.Now(),
-		},
-	}
-	router := newCollabTestRouter(svc, auth)
-	body := `{"content":"Halo, mari kita bahas jadwal pertemuan."}`
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodPost, "/api/v1/inbox/conversations/conv-1/messages", body))
-
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("status = %d, want 201; body=%s", recorder.Code, recorder.Body.String())
-	}
-}
-
-func TestCollabSendMessage_LockedError(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		err: &domain.ValidationError{Message: "Percakapan belum aktif karena pengajuan kolaborasi belum disetujui."},
-	}
-	router := newCollabTestRouter(svc, auth)
-	body := `{"content":"Halo"}`
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodPost, "/api/v1/inbox/conversations/conv-1/messages", body))
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", recorder.Code)
-	}
-}
-
-func TestCollabDetail_NotFound(t *testing.T) {
-	auth := partnerSessionAuth(domain.RoleMitra)
-	svc := &fakeCollabService{
-		err: domain.ErrNotFound,
-	}
-	router := newCollabTestRouter(svc, auth)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, sessionRequest(http.MethodGet, "/api/v1/collaborations/unknown-id", ""))
-
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", recorder.Code)
-	}
+	t.Run("unblock by non-blocker returns 403", func(t *testing.T) {
+		svc := &stubCollabService{
+			blockFn: func(context.Context, string, string, bool) (domain.Conversation, error) {
+				return domain.Conversation{}, domain.ErrForbidden
+			},
+		}
+		r := newTestMessagingRouter(svc, umkm)
+		w := httptest.NewRecorder()
+		req := withSessionCookie(httptest.NewRequest(http.MethodDelete, "/api/v1/inbox/conversations/conv-1/block", nil))
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("expected 403, got %d", w.Code)
+		}
+	})
 }

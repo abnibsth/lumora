@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,15 +9,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import {
-  Handshake,
-  CheckCircle2,
   AlertCircle,
-  Loader2,
-  Building2,
-  Store,
   ArrowRight,
+  Building2,
+  CheckCircle2,
+  Loader2,
+  Store,
 } from "lucide-react";
-import { buttonStyles } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { createCollaborationApi } from "@/lib/api";
 import {
   MASTER_TAXONOMY_LIST,
@@ -26,12 +25,22 @@ import {
 import type { CollaborationRequest } from "@/types/collaboration";
 import type { User } from "@/types/user";
 
+function buildDefaultTitle(
+  business?: { name: string },
+  partnerProfile?: { companyName: string },
+) {
+  if (business) return `Proposal Kemitraan dengan ${business.name}`;
+  if (partnerProfile) return `Proposal Kolaborasi dengan ${partnerProfile.companyName}`;
+  return "Proposal Kemitraan Bisnis";
+}
+
 export function CollaborationModal({
   open,
   onOpenChange,
   targetUser,
   business,
   partnerProfile,
+  conversationId,
   currentUser,
   defaultCollaborationType,
   onSuccess,
@@ -41,22 +50,21 @@ export function CollaborationModal({
   targetUser: { id: string; name: string; role: "umkm" | "mitra" };
   business?: { id: string; name: string; slug: string; category?: string };
   partnerProfile?: { id: string; companyName: string };
+  conversationId?: string;
   currentUser: User;
   defaultCollaborationType?: string;
   onSuccess?: (req: CollaborationRequest) => void;
 }) {
   const isMitraSender = currentUser.role === "mitra";
   const direction = isMitraSender ? "partner_to_umkm" : "umkm_to_partner";
+  const recipientLabel =
+    business?.name || partnerProfile?.companyName || targetUser.name;
 
   const [collaborationType, setCollaborationType] = useState<string>(
     defaultCollaborationType || "PRODUCT_DISTRIBUTION",
   );
-  const [title, setTitle] = useState(
-    business
-      ? `Pengajuan Kemitraan dengan ${business.name}`
-      : partnerProfile
-        ? `Pengajuan Kolaborasi dengan ${partnerProfile.companyName}`
-        : "Pengajuan Kolaborasi Kemitraan",
+  const [title, setTitle] = useState(() =>
+    buildDefaultTitle(business, partnerProfile),
   );
   const [message, setMessage] = useState("");
   const [proposalDetail, setProposalDetail] = useState("");
@@ -64,20 +72,37 @@ export function CollaborationModal({
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
+  useEffect(() => {
+    if (open) {
+      setTitle(buildDefaultTitle(business, partnerProfile));
+      setCollaborationType(defaultCollaborationType || "PRODUCT_DISTRIBUTION");
+      setMessage("");
+      setProposalDetail("");
+      setError(null);
+      setSubmitted(false);
+    }
+  }, [open, business?.id, partnerProfile?.id, defaultCollaborationType, business, partnerProfile]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!title.trim() || !message.trim()) {
+      setError("Judul proposal dan pesan pengantar wajib diisi.");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
 
     const result = await createCollaborationApi({
-      receiverUserId: targetUser.id,
+      receiverUserId: targetUser.id || undefined,
       businessId: business?.id,
       partnerProfileId: partnerProfile?.id,
+      conversationId,
       direction,
       collaborationType,
-      title,
-      message,
-      proposalDetail,
+      title: title.trim(),
+      message: message.trim(),
+      proposalDetail: proposalDetail.trim() || undefined,
     });
 
     setSubmitting(false);
@@ -95,181 +120,186 @@ export function CollaborationModal({
     setTimeout(() => {
       setSubmitted(false);
       onOpenChange(false);
-    }, 1500);
+    }, 1200);
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-line bg-surface p-5 sm:p-6 shadow-xl">
-        <DialogHeader className="space-y-1 text-left border-b border-line/60 pb-3">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-forest/15 bg-soft-green/60 px-2.5 py-0.5 text-[11px] font-semibold text-forest w-fit">
-            <Handshake className="size-3" />
-            <span>Inisiasi Kemitraan Resmi</span>
-          </div>
-          <DialogTitle className="font-display text-xl sm:text-2xl font-semibold text-forest">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-lg border border-[#E3E7E2] bg-white p-5 sm:p-6 shadow-lg">
+        <DialogHeader className="space-y-1 border-b border-[#E3E7E2] pb-3.5 text-left">
+          <DialogTitle className="text-lg font-semibold tracking-tight text-[#172720]">
             Ajukan Kolaborasi
           </DialogTitle>
-          <DialogDescription className="text-xs sm:text-sm text-muted">
-            Kirimkan proposal kemitraan terstruktur kepada{" "}
-            <strong>{business?.name || partnerProfile?.companyName || targetUser.name}</strong>.
+          <DialogDescription className="text-[13px] text-[#5C6B63]">
+            Kirim proposal kemitraan resmi kepada{" "}
+            <strong className="font-medium text-[#172720]">{recipientLabel}</strong>.
           </DialogDescription>
         </DialogHeader>
 
         {submitted ? (
-          <div className="py-10 text-center space-y-3">
-            <div className="flex size-14 mx-auto items-center justify-center rounded-full bg-soft-green text-forest">
-              <CheckCircle2 className="size-8" />
+          <div className="space-y-2.5 py-8 text-center">
+            <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-[#EDF4EE] text-[#123C30]">
+              <CheckCircle2 className="size-6" aria-hidden="true" />
             </div>
-            <h3 className="font-display text-lg font-semibold text-forest">
-              Pengajuan Kolaborasi Berhasil Dikirim!
+            <h3 className="text-base font-semibold text-[#172720]">
+              Proposal Kolaborasi Terkirim
             </h3>
-            <p className="text-xs sm:text-sm text-muted max-w-sm mx-auto">
-              Pihak mitra akan menerima notifikasi di menu Permintaan Kolaborasi. Jalur percakapan Inbox akan terbuka otomatis saat disetujui.
+            <p className="mx-auto max-w-sm text-[13px] leading-relaxed text-[#5C6B63]">
+              Pengajuan telah dikirim dan tercatat di menu Permintaan Kolaborasi. Anda tetap dapat berdiskusi melalui Pesan kapan saja.
             </p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-            {/* Target context banner */}
-            <div className="flex items-center gap-3 rounded-xl border border-line bg-ivory/50 p-3 text-xs text-forest">
+            {/* Target context summary */}
+            <div className="flex items-center gap-3 rounded-lg border border-[#E3E7E2] bg-[#F7F8F5] px-3.5 py-2.5">
               {isMitraSender ? (
-                <Store className="size-5 shrink-0 text-accent" />
+                <Store className="size-4 shrink-0 text-[#123C30]" aria-hidden="true" />
               ) : (
-                <Building2 className="size-5 shrink-0 text-accent" />
+                <Building2 className="size-4 shrink-0 text-[#123C30]" aria-hidden="true" />
               )}
               <div className="min-w-0">
-                <span className="font-semibold block truncate">
-                  {business?.name || partnerProfile?.companyName || targetUser.name}
+                <span className="block truncate text-xs font-semibold text-[#172720]">
+                  {recipientLabel}
                 </span>
-                <span className="text-[11px] text-muted block truncate">
+                <span className="block truncate text-[11px] text-[#5C6B63]">
                   Penerima: {targetUser.name} ({targetUser.role === "umkm" ? "Pemilik UMKM" : "Mitra Bisnis"})
                 </span>
               </div>
             </div>
 
-            {error && (
+            {error ? (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-medium text-red-900"
+                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
               >
-                <AlertCircle className="size-4 shrink-0 text-red-600" />
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-rose-600" aria-hidden="true" />
                 <span>{error}</span>
               </div>
-            )}
+            ) : null}
 
-            {/* Field: Jenis Kemitraan */}
+            {/* Jenis Kemitraan */}
             <div>
               <label
                 htmlFor="collabType"
-                className="block text-xs font-semibold text-forest mb-1"
+                className="mb-1.5 flex items-center justify-between text-xs font-medium text-[#172720]"
               >
-                Bentuk / Jenis Kemitraan (Master Taxonomy)
+                <span>
+                  Jenis Kemitraan <span className="text-rose-600" aria-hidden="true">*</span>
+                </span>
+                <span className="text-[11px] font-normal text-[#5C6B63]">Wajib</span>
               </label>
               <select
                 id="collabType"
+                required
                 value={collaborationType}
                 onChange={(e) => setCollaborationType(e.target.value)}
-                className="block h-10 w-full rounded-lg border border-line bg-white px-3 py-2 text-xs sm:text-sm text-forest focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
+                className="block h-10 w-full rounded-lg border border-[#CFD6CE] bg-white px-3 text-sm text-[#172720] focus:border-[#123C30] focus:outline-none focus:ring-1 focus:ring-[#123C30]"
               >
                 {MASTER_TAXONOMY_LIST.map((taxID) => {
                   const meta = MASTER_TAXONOMY_REGISTRY[taxID];
                   return (
                     <option key={taxID} value={taxID}>
-                      {isMitraSender ? meta.partnerOfferLabel : meta.umkmSeekLabel} ({meta.cluster})
+                      {isMitraSender ? meta.partnerOfferLabel : meta.umkmSeekLabel}
                     </option>
                   );
                 })}
               </select>
             </div>
 
-            {/* Field: Judul Pengajuan */}
+            {/* Judul Proposal */}
             <div>
               <label
-                htmlFor="title"
-                className="block text-xs font-semibold text-forest mb-1"
+                htmlFor="collabTitle"
+                className="mb-1.5 flex items-center justify-between text-xs font-medium text-[#172720]"
               >
-                Judul Pengajuan
+                <span>
+                  Judul Proposal <span className="text-rose-600" aria-hidden="true">*</span>
+                </span>
+                <span className="text-[11px] font-normal text-[#5C6B63]">Wajib</span>
               </label>
               <input
-                id="title"
+                id="collabTitle"
                 type="text"
                 required
+                maxLength={150}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Contoh: Kemitraan Distribusi Produk Wilayah Jawa Barat"
-                className="block h-10 w-full rounded-lg border border-line bg-white px-3 py-2 text-xs sm:text-sm text-forest placeholder:text-muted/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest"
+                placeholder="Contoh: Distribusi Produk Kopi Wilayah Jawa Barat"
+                className="block h-10 w-full rounded-lg border border-[#CFD6CE] bg-white px-3 text-sm text-[#172720] placeholder:text-[#5C6B63]/65 focus:border-[#123C30] focus:outline-none focus:ring-1 focus:ring-[#123C30]"
               />
             </div>
 
-            {/* Field: Pesan Pengantar */}
+            {/* Pesan Pengantar */}
             <div>
               <label
-                htmlFor="message"
-                className="block text-xs font-semibold text-forest mb-1"
+                htmlFor="collabMessage"
+                className="mb-1.5 flex items-center justify-between text-xs font-medium text-[#172720]"
               >
-                Pesan Pengantar
+                <span>
+                  Pesan Pengantar <span className="text-rose-600" aria-hidden="true">*</span>
+                </span>
+                <span className="text-[11px] font-normal text-[#5C6B63]">Wajib</span>
               </label>
               <textarea
-                id="message"
+                id="collabMessage"
                 rows={3}
                 required
+                maxLength={3000}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
-                placeholder="Perkenalkan latar belakang Anda dan jelaskan secara singkat mengapa Anda tertarik berkolaborasi..."
-                className="block w-full rounded-lg border border-line bg-white p-3 text-xs sm:text-sm text-forest placeholder:text-muted/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest leading-relaxed"
+                placeholder="Jelaskan profil singkat organisasi Anda dan tujuan kolaborasi yang ingin diajukan."
+                className="block w-full rounded-lg border border-[#CFD6CE] bg-white p-3 text-sm leading-relaxed text-[#172720] placeholder:text-[#5C6B63]/65 focus:border-[#123C30] focus:outline-none focus:ring-1 focus:ring-[#123C30]"
               />
             </div>
 
-            {/* Field: Rincian Proposal */}
+            {/* Rincian Proposal */}
             <div>
               <label
-                htmlFor="proposalDetail"
-                className="block text-xs font-semibold text-forest mb-1"
+                htmlFor="collabProposalDetail"
+                className="mb-1.5 flex items-center justify-between text-xs font-medium text-[#172720]"
               >
-                Detail Proposal & Ekspektasi Kerjasama (Opsional)
+                <span>Rincian Rencana Kerja Sama</span>
+                <span className="text-[11px] font-normal text-[#5C6B63]">Opsional</span>
               </label>
               <textarea
-                id="proposalDetail"
+                id="collabProposalDetail"
                 rows={3}
+                maxLength={5000}
                 value={proposalDetail}
                 onChange={(e) => setProposalDetail(e.target.value)}
-                placeholder="Rincian kuota, target kuartal, estimasi komitmen, atau skema bagi hasil awal yang ingin didiskusikan..."
-                className="block w-full rounded-lg border border-line bg-white p-3 text-xs sm:text-sm text-forest placeholder:text-muted/60 focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest leading-relaxed"
+                placeholder="Tambahkan estimasi volume, jadwal, cakupan wilayah, atau skema kerja sama yang diusulkan."
+                className="block w-full rounded-lg border border-[#CFD6CE] bg-white p-3 text-sm leading-relaxed text-[#172720] placeholder:text-[#5C6B63]/65 focus:border-[#123C30] focus:outline-none focus:ring-1 focus:ring-[#123C30]"
               />
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-line/60">
-              <button
+            <div className="flex items-center justify-end gap-2 border-t border-[#E3E7E2] pt-3.5">
+              <Button
                 type="button"
+                variant="outline"
+                disabled={submitting}
                 onClick={() => onOpenChange(false)}
-                className={buttonStyles({
-                  variant: "secondary",
-                  size: "sm",
-                })}
+                className="h-9 rounded-lg border-[#E3E7E2] bg-white px-3.5 text-[13px] font-medium text-[#172720] hover:bg-[#EDF4EE]"
               >
                 Batal
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
                 disabled={submitting}
-                className={buttonStyles({
-                  variant: "primary",
-                  size: "sm",
-                  className: "gap-1.5 shadow-2xs font-semibold min-w-32",
-                })}
+                className="h-9 min-w-32 rounded-lg bg-[#123C30] px-4 text-[13px] font-medium text-white hover:bg-[#0D2E25]"
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="size-3.5 animate-spin" />
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                     <span>Mengirim...</span>
                   </>
                 ) : (
                   <>
                     <span>Kirim Pengajuan</span>
-                    <ArrowRight className="size-3.5" />
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
                   </>
                 )}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -277,4 +307,3 @@ export function CollaborationModal({
     </Dialog>
   );
 }
-

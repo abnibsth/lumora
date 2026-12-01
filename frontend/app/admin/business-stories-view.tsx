@@ -47,12 +47,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -795,17 +795,16 @@ export default function BusinessStoriesView({
         </div>
       </section>
 
-      {/* 6. Detail Drawer: Story Narrative & Milestone Timeline */}
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent
-          side="right"
-          className="w-full sm:max-w-2xl lg:max-w-3xl overflow-y-auto bg-[#fbfaf6] p-0 border-l border-[#d8d8cf]"
+      {/* 6. Detail Modal: Story Narrative & Milestone Timeline */}
+      <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <DialogContent
+          className="w-[calc(100%-2rem)] max-w-3xl max-h-[90vh] flex flex-col gap-0 bg-[#fbfaf6] p-0 border border-[#d8d8cf] rounded-2xl overflow-hidden"
         >
           {selectedBusiness && (
-            <div className="divide-y divide-[#d8d8cf]">
-              {/* Drawer Top Header */}
-              <div className="p-6 bg-[#f0eee6]/60">
-                <SheetHeader className="text-left space-y-4">
+            <div className="flex min-h-0 flex-1 flex-col divide-y divide-[#d8d8cf]">
+              {/* Modal Top Header */}
+              <div className="shrink-0 p-6 pr-12 bg-[#f0eee6]/60">
+                <DialogHeader className="text-left space-y-4">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-center gap-3">
                       {selectedBusiness.logo ? (
@@ -826,9 +825,9 @@ export default function BusinessStoriesView({
                       )}
                       <div>
                         <div className="flex items-center gap-2">
-                          <SheetTitle className="text-xl font-bold text-[#123f32]">
+                          <DialogTitle className="text-xl font-bold text-[#123f32]">
                             {selectedBusiness.name}
-                          </SheetTitle>
+                          </DialogTitle>
                           {selectedBusiness.verified && (
                             <Badge className="bg-[#123f32] text-[#b7df68] text-[10px] gap-1 px-2 py-0.5">
                               <ShieldCheck className="size-3" />
@@ -836,9 +835,9 @@ export default function BusinessStoriesView({
                             </Badge>
                           )}
                         </div>
-                        <SheetDescription className="text-xs text-[#526059] font-mono mt-0.5">
+                        <DialogDescription className="text-xs text-[#526059] font-mono mt-0.5">
                           /{selectedBusiness.slug}
-                        </SheetDescription>
+                        </DialogDescription>
                       </div>
                     </div>
 
@@ -880,11 +879,11 @@ export default function BusinessStoriesView({
                       </span>
                     )}
                   </div>
-                </SheetHeader>
+                </DialogHeader>
               </div>
 
-              {/* Drawer Body Sections */}
-              <div className="p-6 space-y-8">
+              {/* Modal Body Sections */}
+              <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-8">
                 {/* 1. Profil Pemilik Usaha */}
                 <section className="space-y-3">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#123f32]">
@@ -1036,8 +1035,8 @@ export default function BusinessStoriesView({
               </div>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

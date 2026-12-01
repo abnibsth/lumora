@@ -31,9 +31,15 @@ type CollabService interface {
 	GetHistoryStats(ctx context.Context, userID string) (domain.CollaborationHistoryStats, error)
 	GetHistoryDetail(ctx context.Context, userID, requestID string) (domain.CollaborationHistoryDetail, error)
 
-	ListConversations(ctx context.Context, userID string) ([]domain.Conversation, error)
-	GetMessages(ctx context.Context, userID, conversationID string, page, limit int) (domain.MessageList, error)
+	ListConversations(ctx context.Context, userID, search string) ([]domain.Conversation, error)
+	GetInboxUnreadSummary(ctx context.Context, userID string) (domain.InboxUnreadSummary, error)
+	LookupDirectConversation(ctx context.Context, sender domain.User, businessSlug, businessID string) (domain.DirectConversationLookup, error)
+	SendDirectFirstMessage(ctx context.Context, sender domain.User, in domain.StartDirectMessageInput) (domain.Conversation, domain.Message, error)
+	GetMessages(ctx context.Context, userID, conversationID, beforeCursor string, page, limit int, markRead bool) (domain.MessageList, error)
+	MarkConversationRead(ctx context.Context, userID, conversationID string) error
 	SendMessage(ctx context.Context, sender domain.User, conversationID string, in domain.SendMessageInput) (domain.Message, error)
+	SetConversationBlocked(ctx context.Context, userID, conversationID string, blocked bool) (domain.Conversation, error)
+	ReportConversation(ctx context.Context, userID, conversationID string, in domain.ReportConversationInput) error
 }
 
 type CollaborationHandler struct {
@@ -378,7 +384,7 @@ func (h *CollaborationHandler) GetHistoryDetail(c *gin.Context) {
 }
 
 // -----------------------------------------------------------------------------
-// INBOX & MESSAGING HANDLERS
+// INBOX & DIRECT MESSAGING HANDLERS
 // -----------------------------------------------------------------------------
 
 func (h *CollaborationHandler) ListConversations(c *gin.Context) {
@@ -388,7 +394,8 @@ func (h *CollaborationHandler) ListConversations(c *gin.Context) {
 		return
 	}
 
-	convs, err := h.svc.ListConversations(c.Request.Context(), user.ID)
+	search := c.Query("q")
+	convs, err := h.svc.ListConversations(c.Request.Context(), user.ID, search)
 	if err != nil {
 		slog.Error("list conversations failed", "user_id", user.ID, "err", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
@@ -396,6 +403,78 @@ func (h *CollaborationHandler) ListConversations(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"conversations": convs})
+}
+
+func (h *CollaborationHandler) InboxUnreadSummary(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	summary, err := h.svc.GetInboxUnreadSummary(c.Request.Context(), user.ID)
+	if err != nil {
+		slog.Error("get inbox unread summary failed", "user_id", user.ID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+		return
+	}
+
+	c.JSON(http.StatusOK, summary)
+}
+
+func (h *CollaborationHandler) LookupDirectConversation(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	businessSlug := c.Query("businessSlug")
+	businessID := c.Query("businessId")
+
+	lookup, err := h.svc.LookupDirectConversation(c.Request.Context(), user, businessSlug, businessID)
+	switch {
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(c, http.StatusForbidden, "forbidden", "Hanya akun Mitra Bisnis yang dapat memulai percakapan langsung ke UMKM.")
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Profil bisnis tidak ditemukan.")
+	case isValidationError(err):
+		writeError(c, http.StatusBadRequest, "validation_failed", validationMessage(err))
+	case err != nil:
+		slog.Error("lookup direct conversation failed", "user_id", user.ID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusOK, lookup)
+	}
+}
+
+func (h *CollaborationHandler) SendDirectFirstMessage(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	var input domain.StartDirectMessageInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_body", "Format pesan tidak valid.")
+		return
+	}
+
+	conv, msg, err := h.svc.SendDirectFirstMessage(c.Request.Context(), user, input)
+	switch {
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(c, http.StatusForbidden, "forbidden", "Hanya akun Mitra Bisnis yang dapat memulai percakapan langsung ke UMKM.")
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Profil bisnis tidak ditemukan.")
+	case isValidationError(err):
+		writeError(c, http.StatusBadRequest, "validation_failed", validationMessage(err))
+	case err != nil:
+		slog.Error("send direct first message failed", "user_id", user.ID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusCreated, gin.H{"conversation": conv, "message": msg})
+	}
 }
 
 func (h *CollaborationHandler) GetMessages(c *gin.Context) {
@@ -406,20 +485,22 @@ func (h *CollaborationHandler) GetMessages(c *gin.Context) {
 	}
 
 	convID := c.Param("id")
+	before := c.Query("before")
+	markRead := c.Query("markRead") != "false"
 	page := 1
 	if pStr := c.Query("page"); pStr != "" {
 		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
 			page = p
 		}
 	}
-	limit := 50
+	limit := 40
 	if lStr := c.Query("limit"); lStr != "" {
 		if l, err := strconv.Atoi(lStr); err == nil && l > 0 && l <= 100 {
 			limit = l
 		}
 	}
 
-	msgs, err := h.svc.GetMessages(c.Request.Context(), user.ID, convID, page, limit)
+	msgs, err := h.svc.GetMessages(c.Request.Context(), user.ID, convID, before, page, limit, markRead)
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(c, http.StatusNotFound, "not_found", "Percakapan tidak ditemukan.")
@@ -428,6 +509,26 @@ func (h *CollaborationHandler) GetMessages(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
 	default:
 		c.JSON(http.StatusOK, msgs)
+	}
+}
+
+func (h *CollaborationHandler) MarkConversationRead(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	convID := c.Param("id")
+	err := h.svc.MarkConversationRead(c.Request.Context(), user.ID, convID)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Percakapan tidak ditemukan.")
+	case err != nil:
+		slog.Error("mark conversation read failed", "conv_id", convID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	}
 }
 
@@ -456,5 +557,77 @@ func (h *CollaborationHandler) SendMessage(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
 	default:
 		c.JSON(http.StatusCreated, gin.H{"message": msg})
+	}
+}
+
+func (h *CollaborationHandler) BlockConversation(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	convID := c.Param("id")
+	conv, err := h.svc.SetConversationBlocked(c.Request.Context(), user.ID, convID, true)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Percakapan tidak ditemukan.")
+	case isValidationError(err):
+		writeError(c, http.StatusBadRequest, "validation_failed", validationMessage(err))
+	case err != nil:
+		slog.Error("block conversation failed", "conv_id", convID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusOK, gin.H{"conversation": conv})
+	}
+}
+
+func (h *CollaborationHandler) UnblockConversation(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	convID := c.Param("id")
+	conv, err := h.svc.SetConversationBlocked(c.Request.Context(), user.ID, convID, false)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Percakapan tidak ditemukan.")
+	case errors.Is(err, domain.ErrForbidden):
+		writeError(c, http.StatusForbidden, "forbidden", "Hanya pihak yang memblokir yang dapat membuka blokir percakapan.")
+	case err != nil:
+		slog.Error("unblock conversation failed", "conv_id", convID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusOK, gin.H{"conversation": conv})
+	}
+}
+
+func (h *CollaborationHandler) ReportConversation(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	convID := c.Param("id")
+	var input domain.ReportConversationInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_body", "Format laporan tidak valid.")
+		return
+	}
+
+	err := h.svc.ReportConversation(c.Request.Context(), user.ID, convID, input)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Percakapan tidak ditemukan.")
+	case isValidationError(err):
+		writeError(c, http.StatusBadRequest, "validation_failed", validationMessage(err))
+	case err != nil:
+		slog.Error("report conversation failed", "conv_id", convID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusCreated, gin.H{"status": "reported"})
 	}
 }

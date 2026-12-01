@@ -14,14 +14,14 @@ import { useBusinessEditor } from "./use-business-editor";
 import { WorkspaceConfirmation } from "./workspace-confirmation";
 import { BusinessProfilePreview } from "./business-profile-preview";
 import { PartnerRequestsView } from "@/components/partner/partner-requests-view";
-import { PartnerInboxView } from "@/components/partner/partner-inbox-view";
+import { MessagingWorkspace } from "@/components/messaging/messaging-workspace";
 import { PartnerHistoryView } from "@/components/partner/partner-history-view";
 import { PartnerNotificationsView } from "@/components/partner/partner-notifications-view";
 import { previewFromForm, SECTION_FOR_STEP, type ProfileError } from "@/lib/profile-management";
 import { BUSINESS_VIEWS, scopedPatch, validateWorkspace, viewForField, resolveOwnedSelection, type BusinessWorkspace } from "@/lib/workspace-management";
 import { WorkspaceDomainEditor } from "./workspace-domain-editor";
 import { WorkspacePageHeader } from "./workspace-header";
-import { archiveBusinessApi, createBusinessApi, fetchBookmarks, fetchMyBusinesses, logoutApi, publishBusinessApi, updateBusinessApi, type OwnedBusinessListResponse } from "@/lib/api";
+import { archiveBusinessApi, createBusinessApi, fetchBookmarks, fetchInboxUnreadSummary, fetchMyBusinesses, fetchUnreadNotificationCount, logoutApi, publishBusinessApi, updateBusinessApi, type OwnedBusinessListResponse } from "@/lib/api";
 import { dashboardHref, inputFromForm, resolveView, type EditorSection, type WorkspaceView } from "@/lib/dashboard";
 import type { Business, OwnedBusiness } from "@/types/business";
 import type { User } from "@/types/user";
@@ -36,7 +36,8 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const search = useSearchParams();
   const searchView = search.get("view");
   const searchBusiness = search.get("business");
-  const searchKey = `${searchView ?? ""}:${searchBusiness ?? ""}`;
+  const searchConversation = search.get("conversation");
+  const searchKey = `${searchView ?? ""}:${searchBusiness ?? ""}:${searchConversation ?? ""}`;
   const [prevSearchKey, setPrevSearchKey] = useState(searchKey);
   const [viewState, setViewState] = useState<WorkspaceView>(() => resolveView(searchView));
   const [selectedId, setSelectedId] = useState(() => initialBusinesses.items.find((item) => item.id === search.get("business"))?.id || initialBusinesses.items[0]?.id || "");
@@ -44,6 +45,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
     setPrevSearchKey(searchKey);
     setViewState(resolveView(searchView));
     if (searchBusiness) setSelectedId(searchBusiness);
+    if (searchConversation) setSelectedConversationId(searchConversation);
   }
   const view = viewState;
   const [accountUser, setAccountUser] = useState(user);
@@ -53,7 +55,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const [bookmarksError, setBookmarksError] = useState(initialBookmarksError);
   const [resolvedBusinesses, setResolvedBusinesses] = useState<OwnedBusiness[]>([]);
   const ownedItems = useMemo(() => [...listing.items, ...resolvedBusinesses.filter((item) => !listing.items.some((row) => row.id === item.id))], [listing.items, resolvedBusinesses]);
-  const selected = resolveOwnedSelection(ownedItems, search.get("business") || selectedId || null);
+  const selected = resolveOwnedSelection(ownedItems, selectedId || search.get("business") || null);
   const urlBusiness = search.get("business");
   const urlProfile = ownedItems.find((item) => item.id === urlBusiness) || null;
   const initialEditorProfile = urlBusiness ? urlProfile : selected;
@@ -66,11 +68,40 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const [preview, setPreview] = useState<{ business: OwnedBusiness; unsaved: boolean } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [validationErrors, setValidationErrors] = useState<ProfileError[]>([]);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(undefined);
+  const [editorFocusField, setEditorFocusField] = useState<{ id: string; nonce: number } | null>(null);
+  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(() => search.get("conversation") || undefined);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const handleOpenConversation = (convId?: string) => {
     if (convId) setSelectedConversationId(convId);
     changeView("inbox");
   };
+  useEffect(() => {
+    let active = true;
+    const loadCounts = async () => {
+      const [inboxRes, notifRes] = await Promise.all([
+        fetchInboxUnreadSummary(),
+        fetchUnreadNotificationCount(),
+      ]);
+      if (!active) return;
+      if (inboxRes.ok && inboxRes.summary) {
+        setUnreadMessageCount(inboxRes.summary.unreadConversations);
+      }
+      if (notifRes.ok && typeof notifRes.unreadCount === "number") {
+        setUnreadNotifCount(notifRes.unreadCount);
+      }
+    };
+    void loadCounts();
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void loadCounts();
+      }
+    }, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [view]);
   const busy = loading || saving || acting || editor.busy;
   const currentUrl = useRef<string | null>(null);
   const invalidBusiness = !!urlBusiness && !urlProfile && editor.editing?.id !== urlBusiness;
@@ -130,12 +161,13 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
     if (listing.page > 1) url.searchParams.set("page", String(listing.page));
     window.history.pushState(null, "", `${url.pathname}${url.search}`);
   }
-  function edit(business: OwnedBusiness, section: EditorSection = "identity") {
+  function edit(business: OwnedBusiness, section: EditorSection = "identity", focusFieldId?: string) {
     if (busy) return;
     const targetView = section === "story" ? "story" : section === "canvas" ? "canvas" : section === "ai" ? "ai" : section === "partners" ? "saved" : "profiles";
     editor.start(business, section, () => {
       setSelectedId(business.id);
       navigate(targetView, business.id);
+      setEditorFocusField(focusFieldId ? { id: focusFieldId, nonce: Date.now() } : null);
     });
   }
   function changeView(next: WorkspaceView) {
@@ -231,25 +263,25 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const listProps = { emailVerified: true, onPreview: (business: OwnedBusiness) => setPreview({ business, unsaved: false }), businesses: listing.items, total: listing.total, page: listing.page, busy, error: profilesError, onPageChange: (page: number) => { void reloadProfiles(page); }, onRetry: () => { void reloadProfiles(); }, onCreate: create, onEdit: (business: OwnedBusiness) => edit(business, sectionFor(view)), onPublish: (business: OwnedBusiness) => editor.guardLeaving(() => { void publish(business); }), onArchive: (business: OwnedBusiness) => editor.guardLeaving(() => setArchiveTarget(business)) };
   const editorVisible = editor.open && !invalidBusiness && ["profiles", ...editorViews].includes(view);
 
-  return <WorkspaceShell user={accountUser} view={view} onViewChange={changeView} onLogout={logout} logoutPending={logoutPending} defaultSidebarOpen={defaultSidebarOpen}>
+  return <WorkspaceShell user={accountUser} view={view} onViewChange={changeView} onNavigateToInbox={handleOpenConversation} onLogout={logout} logoutPending={logoutPending} unreadMessageCount={unreadMessageCount} unreadNotifCount={unreadNotifCount} onUnreadNotifCountChange={setUnreadNotifCount} defaultSidebarOpen={defaultSidebarOpen}>
     {notice ? <p role={notice.error ? "alert" : "status"} className={`mb-6 rounded-lg border p-4 text-sm ${notice.error ? "border-red-200 bg-red-50 text-red-800" : "border-line bg-soft-green text-forest"}`}>{notice.text}</p> : null}
-    {editor.open && !editorVisible && view !== "analytics" ? (
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted shadow-2xs">
+    {editor.open && editor.dirty && !editorVisible && view !== "analytics" ? (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E7E2] bg-white px-4 py-2.5 text-xs text-[#5C6B63]">
         <div className="flex items-center gap-2">
-          <span className="size-2 rounded-full bg-accent" />
-          <span>{editor.dirty ? "Draft memiliki perubahan belum disimpan." : "Editor profil masih terbuka di latar belakang."}</span>
+          <span className="size-1.5 rounded-full bg-[#123C30]" />
+          <span>Draft memiliki perubahan belum disimpan.</span>
         </div>
-        <Button size="sm" variant="outline" onClick={() => navigate("profiles", editor.editing?.id)} className="min-h-8 text-xs font-semibold text-forest hover:bg-soft-green">
+        <Button size="sm" variant="outline" onClick={() => navigate("profiles", editor.editing?.id)} className="h-8 rounded-md border-[#E3E7E2] px-3 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE]">
           Buka Editor
         </Button>
       </div>
     ) : null}
-    {view === "overview" ? <><DashboardOverview name={accountUser.name} total={listing.total} savedCount={bookmarks.length} profile={selected} businesses={listing.items} profilesError={profilesError} bookmarksError={bookmarksError} onSelect={(id) => { const target = ownedItems.find((item) => item.id === id); if (target) editor.start(target, "identity", () => { setSelectedId(id); navigate("overview", id); }); }} onCreate={create} onEdit={(section) => { if (selected) edit(selected, section); }} onSaved={() => changeView("saved")} onRetry={() => { void reloadProfiles(1); }} busy={busy} />{!profilesError && listing.total > 0 ? <BusinessList {...listProps} preview /> : null}{!profilesError && listing.total > 3 ? <Button variant="ghost" onClick={() => navigate("profiles")} className="mt-4 min-h-11 text-forest">Lihat semua profil</Button> : null}</> : null}
+    {view === "overview" ? <><DashboardOverview name={accountUser.name} total={listing.total} savedCount={bookmarks.length} profile={selected} businesses={listing.items} profilesError={profilesError} bookmarksError={bookmarksError} onSelect={(id) => { const target = ownedItems.find((item) => item.id === id); if (target) editor.guardLeaving(() => { setSelectedId(id); navigate("overview", id); }); }} onCreate={create} onEdit={(section, focusFieldId) => { if (selected) edit(selected, section, focusFieldId); }} onSaved={() => changeView("saved")} onAnalytics={() => changeView("analytics")} onRetry={() => { void reloadProfiles(1); }} busy={busy} />{!profilesError && listing.total > 0 ? <BusinessList {...listProps} preview /> : null}{!profilesError && listing.total > 3 ? <Button variant="ghost" onClick={() => navigate("profiles")} className="mt-3 h-9 text-xs font-medium text-[#123C30] hover:bg-[#EDF4EE]">Lihat semua profil</Button> : null}</> : null}
     <div hidden={!["profiles", ...editorViews].includes(view)} className="w-full min-w-0"><WorkspacePageHeader view={view} />
-      {ownedItems.length > 0 ? <div className="mb-5"><label htmlFor="workspace-profile" className="mr-3 text-sm text-muted">Profil bisnis</label><select id="workspace-profile" value={invalidBusiness ? "" : editor.open ? editor.editing?.id || "new" : selected?.id || ""} disabled={busy} onChange={(event) => { const target = ownedItems.find((item) => item.id === event.target.value); if (target) edit(target, sectionFor(view)); }} className="min-h-11 max-w-full rounded-lg border border-line bg-surface px-3 text-sm">{editor.open && !editor.editing ? <option value="new">Draft baru — belum tersimpan</option> : null}<option value="" disabled>Pilih profil bisnis</option>{ownedItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div> : editor.open ? <p className="mb-5 text-sm font-medium text-accent">Draft baru — belum tersimpan</p> : null}
+      {ownedItems.length > 0 ? <div className="mb-5"><label htmlFor="workspace-profile" className="mr-3 text-xs font-medium text-[#5C6B63]">Profil bisnis</label><select id="workspace-profile" value={invalidBusiness ? "" : editor.open ? editor.editing?.id || "new" : selected?.id || ""} disabled={busy} onChange={(event) => { const target = ownedItems.find((item) => item.id === event.target.value); if (target) edit(target, sectionFor(view)); }} className="h-9 max-w-full rounded-md border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#172720]">{editor.open && !editor.editing ? <option value="new">Draft baru — belum tersimpan</option> : null}<option value="" disabled>Pilih profil bisnis</option>{ownedItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div> : editor.open ? <p className="mb-5 text-xs font-medium text-[#123C30]">Draft baru — belum tersimpan</p> : null}
       {invalidBusiness ? <p role="alert" className="mb-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">Profil pada URL tidak ditemukan dalam data milik akun ini. Pilih profil yang tersedia; tidak ada profil lain yang dibuka otomatis.</p> : null}
       <div hidden={!editorVisible} className="w-full min-w-0">{editor.open ? <>
-        <div hidden={view !== "profiles"} className="w-full min-w-0">{view === "profiles" ? <BusinessEditor validationErrors={validationErrors} key={editor.generation} form={editor.form} section={editor.section} editingName={editor.editing?.name} dirty={editor.dirty} saving={saving} onChange={editor.setForm} onSection={editor.setSection} onSubmit={save} onCancel={editor.close} onSessionExpired={expired} onBusyChange={editor.setBusy} onPreview={() => setPreview({ business: previewFromForm(editor.form, editor.editing), unsaved: editor.dirty || !editor.editing })} onWorkspace={changeView} /> : null}</div>
+        <div hidden={view !== "profiles"} className="w-full min-w-0">{view === "profiles" ? <BusinessEditor focusField={editorFocusField} validationErrors={validationErrors} key={editor.generation} form={editor.form} section={editor.section} editingName={editor.editing?.name} dirty={editor.dirty} saving={saving} onChange={editor.setForm} onSection={editor.setSection} onSubmit={save} onCancel={editor.close} onSessionExpired={expired} onBusyChange={editor.setBusy} onPreview={() => setPreview({ business: previewFromForm(editor.form, editor.editing), unsaved: editor.dirty || !editor.editing })} onWorkspace={changeView} /> : null}</div>
         {editorViews.map((domain) => (
           <div key={`${editor.generation}-${domain}`} hidden={view !== domain} className="w-full min-w-0">
             {domain === "ai" || view === domain ? (
@@ -328,7 +360,13 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
     ) : null}
     {view === "inbox" ? (
       <div className="w-full min-w-0">
-        <PartnerInboxView user={accountUser} initialConversationId={selectedConversationId} />
+        <MessagingWorkspace
+          user={accountUser}
+          initialConversationId={selectedConversationId}
+          onNavigateRequests={() => changeView("requests")}
+          onNavigateHistory={() => changeView("history")}
+          onUnreadChange={setUnreadMessageCount}
+        />
       </div>
     ) : null}
     {view === "history" ? (
@@ -346,6 +384,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
           user={accountUser}
           onNavigate={(v) => changeView(v as WorkspaceView)}
           onNavigateToInbox={handleOpenConversation}
+          onUnreadCountChange={setUnreadNotifCount}
         />
       </div>
     ) : null}

@@ -1,16 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  TrendingUp,
-  TrendingDown,
-  Eye,
-  Users,
   Compass,
-  Bookmark,
-  Handshake,
-  MousePointerClick,
   Store,
   ExternalLink,
   Info,
@@ -26,6 +19,12 @@ import {
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fetchBusinessAnalytics } from "@/lib/api";
+import {
+  buildLinearPath,
+  formatAxisDateID,
+  formatDateRangeID,
+  formatFullDateID,
+} from "@/lib/analytics-format";
 import { ROUTES } from "@/lib/constants";
 import type { BusinessAnalytics } from "@/types/analytics";
 import type { OwnedBusiness } from "@/types/business";
@@ -52,6 +51,8 @@ export function BusinessAnalyticsView({
     let active = true;
     setLoading(true);
     setError(null);
+    setAnalytics(null);
+    setHoveredIdx(null);
 
     fetchBusinessAnalytics(business.id, range).then((res) => {
       if (!active) return;
@@ -73,69 +74,117 @@ export function BusinessAnalyticsView({
   const funnel = useMemo(() => analytics?.funnel || [], [analytics]);
   const sources = useMemo(() => analytics?.trafficSource || [], [analytics]);
 
-  // Chart Dimensions — Single-series focused SaaS aesthetic
-  const chartHeight = 175;
-  const chartWidth = 760;
-  const paddingX = 20;
-  const paddingY = 22;
+  // Derived real insights from live analytics payload
+  const sortedSources = useMemo(
+    () => [...sources].sort((a, b) => b.count - a.count),
+    [sources],
+  );
+  const topSource = sortedSources[0] ?? null;
+  const bestFunnelTransition = useMemo(() => {
+    if (funnel.length < 2) return null;
+    const transitions = funnel.slice(1).map((step, i) => ({
+      from: funnel[i].stage,
+      to: step.stage,
+      conversion: step.conversion,
+      count: step.count,
+    }));
+    const withData = transitions.filter((t) => t.count > 0);
+    if (withData.length === 0) return null;
+    return withData.reduce((best, cur) =>
+      cur.conversion > best.conversion ? cur : best,
+    );
+  }, [funnel]);
+  const bookmarkToCollabStep = funnel[3] ?? null;
+  const hasActivity = Boolean(
+    summary &&
+      (summary.catalogImpressions > 0 ||
+        summary.profileViews > 0 ||
+        summary.bookmarksCount > 0 ||
+        summary.collabRequests > 0),
+  );
+
+  // Responsive full-width chart geometry
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+  const [measuredWidth, setMeasuredWidth] = useState(820);
+
+  useEffect(() => {
+    const el = chartContainerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const updateWidth = () => {
+      const next = Math.floor(el.getBoundingClientRect().width);
+      if (next >= 280) setMeasuredWidth(next);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [business?.id]);
+
+  const chartHeight = 220;
+  const chartWidth = Math.max(measuredWidth, 320);
+  const padL = 36;
+  const padR = 12;
+  const padT = 10;
+  const padB = 28;
 
   const maxViews = useMemo(() => {
-    const highest = Math.max(...timeSeries.map((p) => p.views), 5);
-    return Math.ceil(highest * 1.15);
+    const highest = Math.max(...timeSeries.map((p) => p.views), 4);
+    const step = highest <= 10 ? 2 : highest <= 50 ? 10 : Math.ceil(highest / 4 / 10) * 10;
+    return Math.ceil((highest * 1.15) / step) * step;
   }, [timeSeries]);
 
   const viewPts = useMemo(() => {
     if (timeSeries.length === 0) return [];
-    const usableW = chartWidth - paddingX * 2;
-    const usableH = chartHeight - paddingY * 2;
+    const usableW = chartWidth - padL - padR;
+    const usableH = chartHeight - padT - padB;
+    const baseY = chartHeight - padB;
 
     return timeSeries.map((p, idx) => {
-      const x = paddingX + (idx / Math.max(timeSeries.length - 1, 1)) * usableW;
-      const y = chartHeight - paddingY - (p.views / maxViews) * usableH;
+      const x =
+        timeSeries.length === 1
+          ? padL + usableW / 2
+          : padL + (idx / (timeSeries.length - 1)) * usableW;
+      const y = baseY - (Math.max(0, p.views) / maxViews) * usableH;
       return { x, y, ...p };
     });
-  }, [timeSeries, maxViews]);
+  }, [timeSeries, maxViews, chartWidth]);
 
-  function makeSmoothCurve(pts: { x: number; y: number }[]): string {
-    if (pts.length === 0) return "";
-    if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
-    let d = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[Math.max(0, i - 1)];
-      const p1 = pts[i];
-      const p2 = pts[i + 1];
-      const p3 = pts[Math.min(pts.length - 1, i + 2)];
-
-      const cp1x = p1.x + (p2.x - p0.x) / 6;
-      const cp1y = p1.y + (p2.y - p0.y) / 6;
-      const cp2x = p2.x - (p3.x - p1.x) / 6;
-      const cp2y = p2.y - (p3.y - p1.y) / 6;
-
-      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-    }
-    return d;
-  }
-
-  const viewsCurve = useMemo(() => makeSmoothCurve(viewPts), [viewPts]);
+  const viewsCurve = useMemo(() => buildLinearPath(viewPts), [viewPts]);
 
   const viewsArea = useMemo(() => {
-    if (viewPts.length === 0) return "";
+    if (viewPts.length < 2) return "";
     const last = viewPts[viewPts.length - 1];
     const first = viewPts[0];
-    return `${viewsCurve} L ${last.x} ${chartHeight - paddingY} L ${first.x} ${chartHeight - paddingY} Z`;
+    const baseY = chartHeight - padB;
+    return `${viewsCurve} L ${last.x.toFixed(1)} ${baseY.toFixed(1)} L ${first.x.toFixed(1)} ${baseY.toFixed(1)} Z`;
   }, [viewPts, viewsCurve]);
+
+  const xTickIndices = useMemo(() => {
+    const len = viewPts.length;
+    if (len === 0) return [];
+    const maxTicks = chartWidth < 460 ? 3 : chartWidth < 720 ? 5 : 6;
+    if (len <= maxTicks) return viewPts.map((_, i) => i);
+    const step = (len - 1) / (maxTicks - 1);
+    const set = new Set<number>();
+    for (let i = 0; i < maxTicks; i++) set.add(Math.round(i * step));
+    return Array.from(set).sort((a, b) => a - b);
+  }, [viewPts, chartWidth]);
+
+  const funnelMaxCount = useMemo(() => {
+    return Math.max(...funnel.map((s) => s.count), 0);
+  }, [funnel]);
 
   if (!business) {
     return (
-      <Card className="flex flex-col items-center justify-center p-8 sm:p-14 text-center border-line/50 bg-surface shadow-2xs rounded-2xl">
-        <div className="flex size-12 items-center justify-center rounded-xl bg-soft-green text-forest">
-          <Store className="size-6" />
+      <Card className="flex flex-col items-center justify-center rounded-lg border border-[#E3E7E2] bg-white p-8 text-center shadow-none sm:p-14">
+        <div className="flex size-10 items-center justify-center rounded-lg bg-[#EDF4EE] text-[#123C30]">
+          <Store className="size-5" />
         </div>
-        <h2 className="mt-4 font-display text-lg font-semibold text-forest">Belum Ada Profil Bisnis</h2>
-        <p className="mt-1 max-w-sm text-xs sm:text-sm text-muted">
+        <h2 className="mt-4 text-base font-semibold text-[#172720]">Belum Ada Profil Bisnis</h2>
+        <p className="mt-1 max-w-sm text-sm text-[#5C6B63]">
           Buat profil bisnis UMKM Anda terlebih dahulu untuk mulai memanfaatkan analitik kunjungan dan peluang kemitraan.
         </p>
-        <Button onClick={onNavigateToProfiles} className="mt-5 min-h-10 bg-forest px-4 text-xs font-semibold text-white hover:bg-deep-forest">
+        <Button onClick={onNavigateToProfiles} className="mt-4 h-9 rounded-lg bg-[#123C30] px-4 text-xs font-medium text-white hover:bg-[#0D2E25]">
           Buat Profil Bisnis
         </Button>
       </Card>
@@ -143,32 +192,36 @@ export function BusinessAnalyticsView({
   }
 
   const isPublished = business.status === "published";
+  const rangeLabel =
+    range === "7d" ? "7 hari terakhir" : range === "90d" ? "90 hari terakhir" : "30 hari terakhir";
+  const dateSpan =
+    formatDateRangeID(analytics?.startDate, analytics?.endDate) ??
+    (timeSeries.length >= 2
+      ? formatDateRangeID(timeSeries[0].date, timeSeries[timeSeries.length - 1].date)
+      : null) ??
+    rangeLabel;
 
   return (
-    <div className="space-y-6 sm:space-y-8 pb-10">
-      {/* 1. CLEAN SAAS HEADER */}
-      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-line/40 pb-5">
+    <div className="space-y-4 pb-10">
+      {/* 1. COMPACT SAAS HEADER */}
+      <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-forest/70 mb-1">
-            <Sparkles className="size-3.5 text-accent" />
-            <span>Performa Profil Publik</span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-forest">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#172720] sm:text-[26px]">
             Analitik Profil
           </h1>
-          <p className="text-xs sm:text-sm text-muted mt-0.5">
-            Ringkasan jangkauan dan minat kemitraan untuk <strong className="text-forest font-semibold">{business.name}</strong>.
+          <p className="mt-0.5 text-[13px] text-[#5C6B63]">
+            Performa jangkauan dan minat kemitraan untuk{" "}
+            <strong className="font-semibold text-[#172720]">{business.name}</strong> · {dateSpan}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {/* Business Switcher (If Multiple) */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {businesses.length > 1 && (
             <select
               aria-label="Pilih bisnis untuk analitik"
               value={business.id}
               onChange={(e) => onSelectBusiness(e.target.value)}
-              className="min-h-9 rounded-lg border border-line/60 bg-surface px-3 py-1 text-xs font-medium text-forest focus:outline-none focus:ring-1 focus:ring-forest cursor-pointer shadow-2xs"
+              className="h-9 rounded-md border border-[#E3E7E2] bg-white px-2.5 text-xs font-medium text-[#172720] focus:border-[#123C30] focus:outline-none cursor-pointer"
             >
               {businesses.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -178,17 +231,21 @@ export function BusinessAnalyticsView({
             </select>
           )}
 
-          {/* Time Range Pills */}
-          <div className="inline-flex rounded-lg border border-line/50 bg-surface p-0.5 shadow-2xs">
+          {/* Segmented Time Range Selector */}
+          <div
+            role="group"
+            aria-label="Rentang waktu analitik"
+            className="inline-flex rounded-md border border-[#E3E7E2] bg-[#F7F8F5] p-0.5"
+          >
             {(["7d", "30d", "90d"] as const).map((r) => (
               <button
                 key={r}
                 type="button"
                 onClick={() => setRange(r)}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
+                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   range === r
-                    ? "bg-forest text-lime shadow-2xs font-semibold"
-                    : "text-muted hover:text-forest"
+                    ? "bg-white text-[#172720] shadow-2xs"
+                    : "text-[#5C6B63] hover:text-[#172720]"
                 }`}
               >
                 {r === "7d" ? "7 Hari" : r === "30d" ? "30 Hari" : "90 Hari"}
@@ -196,33 +253,32 @@ export function BusinessAnalyticsView({
             ))}
           </div>
 
-          {/* View Public Profile Link */}
           {isPublished && (
             <Link
               href={ROUTES.business(business.slug)}
               target="_blank"
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line/50 bg-surface px-3 py-1 text-xs font-medium text-forest hover:bg-soft-green transition-colors shadow-2xs"
+              className="inline-flex h-9 items-center gap-1 rounded-md border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE] transition-colors"
             >
               <span>Profil Publik</span>
-              <ExternalLink className="size-3 text-muted" />
+              <ExternalLink className="size-3 text-[#5C6B63]" />
             </Link>
           )}
         </div>
       </section>
 
-      {/* 2. DRAFT NOTICE (COMPACT) */}
+      {/* 2. DRAFT NOTICE */}
       {!isPublished && (
-        <div className="flex items-center justify-between gap-3 p-4 rounded-xl border border-amber-200/80 bg-amber-50/60 text-xs text-amber-900">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Info className="size-4 shrink-0 text-amber-600" />
-            <span className="truncate">
-              Profil usaha masih berstatus <strong>Draft</strong>. Terbitkan profil ke katalog LUMORA agar kunjungan publik mulai tercatat.
+        <div className="flex flex-col gap-3 rounded-lg border border-[#E3E7E2] bg-white px-4 py-3 text-xs text-[#5C6B63] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <Info className="size-4 shrink-0 text-[#123C30]" />
+            <span>
+              Profil masih berstatus <strong className="text-[#172720]">Draft</strong>. Terbitkan profil agar kunjungan publik mulai tercatat.
             </span>
           </div>
           <Button
             size="sm"
             onClick={onNavigateToProfiles}
-            className="shrink-0 h-8 px-3 text-xs bg-forest text-white hover:bg-deep-forest"
+            className="h-8 shrink-0 rounded-md bg-[#123C30] px-3 text-xs font-medium text-white hover:bg-[#0D2E25]"
           >
             Terbitkan Profil
           </Button>
@@ -231,319 +287,292 @@ export function BusinessAnalyticsView({
 
       {/* Loading & Error States */}
       {loading && !analytics && (
-        <div className="flex flex-col items-center justify-center py-16 text-muted">
-          <Loader2 className="size-6 animate-spin text-forest" />
-          <p className="mt-2.5 text-xs font-medium">Memuat data analitik...</p>
+        <div className="flex flex-col items-center justify-center py-16 text-[#5C6B63]">
+          <Loader2 className="size-5 animate-spin text-[#123C30]" />
+          <p className="mt-2 text-xs font-medium">Memuat data analitik...</p>
         </div>
       )}
 
       {error && !analytics && (
-        <div className="p-4 text-center rounded-xl border border-red-200 bg-red-50 text-red-800 text-xs font-medium">
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-center text-xs font-medium text-red-800">
           {error}
         </div>
       )}
 
-      {/* 3. REFINED KPI HIERARCHY */}
+      {/* 3. FOUR CONSISTENT KPI CARDS */}
       {summary && (
         <section aria-label="Metrik Utama" className="space-y-3">
-          {/* TIER 1: 4 PRIMARY METRIC CARDS */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {/* 1. Tayangan Katalog */}
-            <div className="rounded-xl border border-line/50 bg-surface p-5 shadow-2xs transition-colors hover:border-forest/30">
-              <div className="flex items-center justify-between text-muted text-xs">
-                <span>Tayangan Katalog</span>
-                <Compass className="size-4 text-forest/70" />
+            {[
+              {
+                label: "Tayangan Katalog",
+                value: summary.catalogImpressions,
+                change: summary.impressionsChange,
+                sub: "vs periode lalu",
+              },
+              {
+                label: "Kunjungan Profil",
+                value: summary.profileViews,
+                change: summary.viewsChange,
+                sub: `${summary.uniqueVisitors.toLocaleString("id-ID")} pengunjung unik`,
+              },
+              {
+                label: "Disimpan Calon Mitra",
+                value: summary.bookmarksCount,
+                change: summary.bookmarksChange,
+                sub: `${summary.contactClicks.toLocaleString("id-ID")} klik kontak`,
+              },
+              {
+                label: "Permintaan Kolaborasi",
+                value: summary.collabRequests,
+                change: summary.collabChange,
+                sub: "Proposal kemitraan masuk",
+              },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="rounded-lg border border-[#E3E7E2] bg-white px-5 py-4"
+              >
+                <p className="text-[13px] font-medium text-[#5C6B63]">{kpi.label}</p>
+                <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                  <p className="text-[28px] font-semibold leading-none tabular-nums tracking-tight text-[#172720] sm:text-[30px]">
+                    {kpi.value.toLocaleString("id-ID")}
+                  </p>
+                  <span
+                    className={`text-xs font-medium tabular-nums ${
+                      kpi.change > 0
+                        ? "text-emerald-700"
+                        : kpi.change < 0
+                          ? "text-rose-700"
+                          : "text-[#5C6B63]"
+                    }`}
+                  >
+                    {kpi.change > 0 ? `+${kpi.change}%` : `${kpi.change}%`}
+                  </span>
+                </div>
+                <p className="mt-2 truncate text-xs text-[#5C6B63]">{kpi.sub}</p>
               </div>
-              <p className="mt-2 font-display text-3xl font-bold tracking-tight text-forest">
-                {summary.catalogImpressions.toLocaleString("id-ID")}
-              </p>
-              <div className="mt-3 flex items-center gap-1.5 text-xs">
-                <span
-                  className={`inline-flex items-center gap-0.5 font-semibold text-[11px] ${
-                    summary.impressionsChange >= 0 ? "text-emerald-700" : "text-rose-700"
-                  }`}
-                >
-                  {summary.impressionsChange >= 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-                  <span>{summary.impressionsChange >= 0 ? "+" : ""}{summary.impressionsChange}%</span>
-                </span>
-                <span className="text-muted/70 text-[11px]">vs periode lalu</span>
-              </div>
-            </div>
-
-            {/* 2. Kunjungan Profil */}
-            <div className="rounded-xl border border-line/50 bg-surface p-5 shadow-2xs transition-colors hover:border-forest/30">
-              <div className="flex items-center justify-between text-muted text-xs">
-                <span>Kunjungan Profil</span>
-                <Eye className="size-4 text-forest/70" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-bold tracking-tight text-forest">
-                {summary.profileViews.toLocaleString("id-ID")}
-              </p>
-              <div className="mt-3 flex items-center gap-1.5 text-xs">
-                <span
-                  className={`inline-flex items-center gap-0.5 font-semibold text-[11px] ${
-                    summary.viewsChange >= 0 ? "text-emerald-700" : "text-rose-700"
-                  }`}
-                >
-                  {summary.viewsChange >= 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-                  <span>{summary.viewsChange >= 0 ? "+" : ""}{summary.viewsChange}%</span>
-                </span>
-                <span className="text-muted/70 text-[11px]">vs periode lalu</span>
-              </div>
-            </div>
-
-            {/* 3. Disimpan Mitra */}
-            <div className="rounded-xl border border-line/50 bg-surface p-5 shadow-2xs transition-colors hover:border-forest/30">
-              <div className="flex items-center justify-between text-muted text-xs">
-                <span>Disimpan Mitra</span>
-                <Bookmark className="size-4 text-forest/70" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-bold tracking-tight text-forest">
-                {summary.bookmarksCount.toLocaleString("id-ID")}
-              </p>
-              <div className="mt-3 flex items-center gap-1.5 text-xs">
-                <span
-                  className={`inline-flex items-center gap-0.5 font-semibold text-[11px] ${
-                    summary.bookmarksChange >= 0 ? "text-emerald-700" : "text-rose-700"
-                  }`}
-                >
-                  {summary.bookmarksChange >= 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-                  <span>{summary.bookmarksChange >= 0 ? "+" : ""}{summary.bookmarksChange}%</span>
-                </span>
-                <span className="text-muted/70 text-[11px]">vs periode lalu</span>
-              </div>
-            </div>
-
-            {/* 4. Permintaan Kolaborasi */}
-            <div className="rounded-xl border border-forest/30 bg-surface p-5 shadow-2xs transition-colors hover:border-forest/50">
-              <div className="flex items-center justify-between text-forest text-xs font-semibold">
-                <span>Permintaan Kolaborasi</span>
-                <Handshake className="size-4 text-forest" />
-              </div>
-              <p className="mt-2 font-display text-3xl font-bold tracking-tight text-forest">
-                {summary.collabRequests.toLocaleString("id-ID")}
-              </p>
-              <div className="mt-3 flex items-center gap-1.5 text-xs">
-                <span
-                  className={`inline-flex items-center gap-0.5 font-semibold text-[11px] ${
-                    summary.collabChange >= 0 ? "text-emerald-700" : "text-rose-700"
-                  }`}
-                >
-                  {summary.collabChange >= 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
-                  <span>{summary.collabChange >= 0 ? "+" : ""}{summary.collabChange}%</span>
-                </span>
-                <span className="text-muted/70 text-[11px]">proposal masuk</span>
-              </div>
-            </div>
-          </div>
-
-          {/* TIER 2: SECONDARY METRICS (COMPACT SUB-BAR STRIP) */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-line/40 bg-surface/70 px-4 py-2.5 text-xs text-muted">
-            <div className="flex items-center gap-2">
-              <Users className="size-3.5 text-forest/70" />
-              <span>Pengunjung Unik:</span>
-              <strong className="text-forest font-semibold">{summary.uniqueVisitors}</strong>
-              <span className="text-[11px] text-emerald-700">({summary.visitorsChange >= 0 ? "+" : ""}{summary.visitorsChange}%)</span>
-            </div>
-
-            <span className="hidden sm:inline text-line">•</span>
-
-            <div className="flex items-center gap-2">
-              <MousePointerClick className="size-3.5 text-forest/70" />
-              <span>Klik Aksi Kontak:</span>
-              <strong className="text-forest font-semibold">{summary.contactClicks}</strong>
-              <span className="text-[11px] text-emerald-700">({summary.contactChange >= 0 ? "+" : ""}{summary.contactChange}%)</span>
-            </div>
-
-            <span className="hidden sm:inline text-line">•</span>
-
-            <div className="text-[11px] text-muted">
-              Data teragregasi otomatis dari aktivitas publik
-            </div>
+            ))}
           </div>
         </section>
       )}
 
-      {/* 4. REFINED HERO CHART (SINGLE-SERIES KUNJUNGAN PROFIL) */}
+      {/* 4. INDEPENDENT DAILY VIEWS CHART CARD */}
       <section aria-label="Grafik Tren Kunjungan">
-        <div className="rounded-2xl border border-line/50 bg-surface p-5 sm:p-6 shadow-2xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-line/40 pb-4">
+        <div className="rounded-lg border border-[#E3E7E2] bg-white p-5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-display text-base sm:text-lg font-semibold text-forest">
+              <h2 className="text-base font-semibold text-[#172720] sm:text-[17px]">
                 Tren Kunjungan Harian
               </h2>
-              <p className="text-xs text-muted">
-                Pergerakan volume kunjungan profil pada rentang {range}.
+              <p className="mt-0.5 text-xs text-[#5C6B63]">
+                Volume kunjungan profil harian ({dateSpan})
               </p>
             </div>
 
-            {/* Single-series Legend */}
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="size-2 rounded-full bg-forest" />
-              <span className="font-medium text-forest">Kunjungan Profil</span>
+            <div className="flex items-center gap-4 text-xs text-[#5C6B63]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#172720]">
+                <span className="size-2 rounded-full bg-[#123C30]" />
+                Kunjungan Profil
+              </span>
+              {summary ? (
+                <span className="tabular-nums">
+                  Pengunjung unik: <strong className="text-[#172720]">{summary.uniqueVisitors}</strong>
+                </span>
+              ) : null}
             </div>
           </div>
 
-          {/* Canvas */}
-          <div className="mt-5 relative">
+          <div ref={chartContainerRef} className="relative mt-3 w-full">
             {hoveredIdx !== null && viewPts[hoveredIdx] && (
               <div
-                className="absolute z-10 pointer-events-none rounded-lg border border-line bg-surface/95 px-2.5 py-1 text-[11px] shadow-sm backdrop-blur-xs transition-all -translate-x-1/2 -top-9"
+                className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-[#172720] px-3 py-1.5 text-xs text-white shadow-sm"
                 style={{
-                  left: `${(viewPts[hoveredIdx].x / chartWidth) * 100}%`,
+                  left: `${Math.min(82, Math.max(18, (viewPts[hoveredIdx].x / chartWidth) * 100))}%`,
                 }}
               >
-                <span className="font-semibold text-forest mr-1.5">{viewPts[hoveredIdx].date}:</span>
-                <span className="text-forest font-bold">{viewPts[hoveredIdx].views} kunjungan</span>
+                <p className="text-[11px] font-medium text-white/75">
+                  {formatFullDateID(viewPts[hoveredIdx].date)}
+                </p>
+                <p className="mt-0.5 tabular-nums">
+                  <span className="font-semibold text-[#AEDB70]">
+                    {viewPts[hoveredIdx].views}
+                  </span>{" "}
+                  kunjungan · {viewPts[hoveredIdx].uniqueVisitors} unik
+                </p>
               </div>
             )}
 
-            <div className="w-full overflow-x-auto">
-              <div className="min-w-[560px]">
-                <svg
-                  viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                  className="w-full h-44 sm:h-48 lg:h-52 overflow-visible"
-                  preserveAspectRatio="none"
-                >
-                  <defs>
-                    <linearGradient id="viewsSoftGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#123f32" stopOpacity="0.12" />
-                      <stop offset="100%" stopColor="#123f32" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
+            <svg
+              viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+              width="100%"
+              height={chartHeight}
+              className="block w-full overflow-visible"
+              role="img"
+              aria-label={`Grafik tren kunjungan harian ${business.name} periode ${dateSpan}`}
+            >
+              <defs>
+                <linearGradient id="viewsSoftGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#123C30" stopOpacity="0.1" />
+                  <stop offset="100%" stopColor="#123C30" stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
 
-                  {/* 3 Subtle Horizontal Guide Lines */}
-                  {[0, 0.5, 1].map((ratio, idx) => {
-                    const y = paddingY + (chartHeight - paddingY * 2) * (1 - ratio);
-                    const val = Math.round(maxViews * ratio);
-                    return (
-                      <g key={idx}>
-                        <line
-                          x1={paddingX}
-                          y1={y}
-                          x2={chartWidth - paddingX}
-                          y2={y}
-                          stroke="#e5e5dc"
-                          strokeDasharray="3 3"
-                          strokeWidth="1"
-                        />
-                        <text
-                          x={paddingX - 6}
-                          y={y + 3}
-                          textAnchor="end"
-                          className="text-[9px] fill-muted/70 font-medium"
-                        >
-                          {val}
-                        </text>
-                      </g>
-                    );
-                  })}
-
-                  {/* Area Fill */}
-                  {viewsArea && <path d={viewsArea} fill="url(#viewsSoftGrad)" />}
-
-                  {/* Views Curve (Single Forest Line) */}
-                  {viewsCurve && (
-                    <path
-                      d={viewsCurve}
-                      fill="none"
-                      stroke="#123f32"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+              {[0, 0.5, 1].map((ratio, idx) => {
+                const y = chartHeight - padB - (chartHeight - padT - padB) * ratio;
+                const val = Math.round(maxViews * ratio);
+                return (
+                  <g key={idx}>
+                    <line
+                      x1={padL}
+                      y1={y}
+                      x2={chartWidth - padR}
+                      y2={y}
+                      stroke={ratio === 0 ? "#D7DDD6" : "#EDF0EC"}
+                      strokeWidth="1"
                     />
-                  )}
+                    <text
+                      x={padL - 8}
+                      y={y + 3.5}
+                      textAnchor="end"
+                      className="fill-[#5C6B63] text-[11px] tabular-nums"
+                    >
+                      {val}
+                    </text>
+                  </g>
+                );
+              })}
 
-                  {/* Minimalist Interactive Nodes */}
-                  {viewPts.map((pt, i) => (
-                    <g key={i}>
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={hoveredIdx === i ? 4.5 : 3}
-                        className={`transition-all cursor-pointer ${
-                          hoveredIdx === i
-                            ? "fill-forest stroke-lime stroke-2"
-                            : "fill-forest stroke-surface stroke-1.5"
-                        }`}
-                        onMouseEnter={() => setHoveredIdx(i)}
-                        onMouseLeave={() => setHoveredIdx(null)}
-                      />
-                    </g>
-                  ))}
-                </svg>
+              {viewsArea && <path d={viewsArea} fill="url(#viewsSoftGrad)" />}
 
-                {/* Date Axis */}
-                <div className="flex justify-between text-[10px] text-muted font-medium mt-2 px-2">
-                  {viewPts.length > 0 && (
-                    <>
-                      <span>{viewPts[0].date}</span>
-                      {viewPts.length > 3 && (
-                        <span>{viewPts[Math.floor(viewPts.length / 2)].date}</span>
-                      )}
-                      <span>{viewPts[viewPts.length - 1].date}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
+              {viewsCurve && (
+                <path
+                  d={viewsCurve}
+                  fill="none"
+                  stroke="#123C30"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {hoveredIdx !== null && viewPts[hoveredIdx] ? (
+                <g>
+                  <line
+                    x1={viewPts[hoveredIdx].x}
+                    y1={padT}
+                    x2={viewPts[hoveredIdx].x}
+                    y2={chartHeight - padB}
+                    stroke="#C8D0C7"
+                    strokeDasharray="2 2"
+                    strokeWidth="1"
+                  />
+                  <circle
+                    cx={viewPts[hoveredIdx].x}
+                    cy={viewPts[hoveredIdx].y}
+                    r={4.25}
+                    fill="#123C30"
+                    stroke="#AEDB70"
+                    strokeWidth="2"
+                  />
+                </g>
+              ) : null}
+
+              {xTickIndices.map((idx) => {
+                const pt = viewPts[idx];
+                if (!pt) return null;
+                const anchor =
+                  idx === 0
+                    ? "start"
+                    : idx === viewPts.length - 1
+                      ? "end"
+                      : "middle";
+                return (
+                  <text
+                    key={pt.date}
+                    x={pt.x}
+                    y={chartHeight - 6}
+                    textAnchor={anchor}
+                    className="fill-[#5C6B63] text-[11px]"
+                  >
+                    {formatAxisDateID(pt.date)}
+                  </text>
+                );
+              })}
+
+              {viewPts.map((pt, i) => {
+                const colW = (chartWidth - padL - padR) / Math.max(viewPts.length, 1);
+                return (
+                  <rect
+                    key={`hit-${pt.date}`}
+                    x={Math.max(padL, pt.x - colW / 2)}
+                    y={padT}
+                    width={Math.max(colW, 12)}
+                    height={chartHeight - padT - padB}
+                    fill="transparent"
+                    className="cursor-crosshair"
+                    onMouseEnter={() => setHoveredIdx(i)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                  />
+                );
+              })}
+            </svg>
           </div>
         </div>
       </section>
 
       {/* 5. SIDE-BY-SIDE: REFINED STEP FUNNEL & ACQUISITION CHANNELS */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* REFINED STEP FUNNEL (CLEAN 1-ROW DESIGN) */}
-        <div className="rounded-2xl border border-line/50 bg-surface p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* REFINED STEP FUNNEL */}
+        <div className="flex flex-col justify-between rounded-lg border border-[#E3E7E2] bg-white p-5">
           <div>
-            <div className="flex items-center justify-between border-b border-line/40 pb-3">
+            <div className="flex items-center justify-between border-b border-[#E3E7E2] pb-3">
               <div>
-                <h3 className="font-display text-base font-semibold text-forest flex items-center gap-1.5">
-                  <Target className="size-4 text-accent" />
+                <h3 className="flex items-center gap-1.5 text-base font-semibold text-[#172720]">
+                  <Target className="size-4 text-[#123C30]" aria-hidden="true" />
                   <span>Funnel Konversi Kemitraan</span>
                 </h3>
-                <p className="text-xs text-muted mt-0.5">
-                  Efektivitas konversi audiens dari tayangan hingga permintaan kolaborasi.
+                <p className="mt-0.5 text-xs text-[#5C6B63]">
+                  Konversi antar tahap dari tayangan katalog hingga permintaan kolaborasi.
                 </p>
               </div>
             </div>
 
-            {/* Clean 1-Row Stepped List */}
-            <div className="mt-4 space-y-3.5">
+            <div className="mt-4 space-y-3">
               {funnel.map((step, idx) => {
-                const dropOff = idx > 0 ? (100 - step.conversion).toFixed(1) : null;
+                const displayRate =
+                  idx === 0 ? (step.count > 0 ? "100%" : "0%") : `${step.conversion}%`;
+                const barPct =
+                  funnelMaxCount > 0
+                    ? Math.min(100, Math.max(step.count > 0 ? 4 : 0, (step.count / funnelMaxCount) * 100))
+                    : 0;
                 return (
                   <div key={step.stage} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-[13px]">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono text-muted/70">
+                        <span className="font-mono text-xs text-[#5C6B63]">
                           0{idx + 1}
                         </span>
-                        <span className="font-semibold text-forest">{step.stage}</span>
-                        {dropOff && (
-                          <span className="text-[10px] text-muted/70">
-                            (drop-off: {dropOff}%)
-                          </span>
-                        )}
+                        <span className="font-medium text-[#172720]">{step.stage}</span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="font-display text-base font-bold text-forest">
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <span className="text-sm font-semibold text-[#172720]">
                           {step.count.toLocaleString("id-ID")}
                         </span>
-                        <span className="text-[11px] font-medium text-forest/80 bg-soft-green px-1.5 py-0.5 rounded">
-                          {step.conversion}%
+                        <span
+                          className="w-11 text-right text-xs font-medium text-[#5C6B63]"
+                          title={idx === 0 ? "Basis tayangan katalog" : "Konversi dari tahap sebelumnya"}
+                        >
+                          {displayRate}
                         </span>
                       </div>
                     </div>
 
-                    {/* Thin progress bar */}
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-line/40">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EDF4EE]">
                       <div
-                        className="h-full rounded-full bg-forest transition-all duration-300"
-                        style={{
-                          width: `${Math.min(100, Math.max(step.count > 0 ? 5 : 0, step.conversion))}%`,
-                        }}
+                        className="h-full rounded-full bg-[#123C30] transition-all duration-300"
+                        style={{ width: `${barPct}%` }}
                       />
                     </div>
                   </div>
@@ -552,30 +581,39 @@ export function BusinessAnalyticsView({
             </div>
           </div>
 
-          <div className="mt-5 pt-3 border-t border-line/40 text-[11px] text-muted flex items-center gap-1.5">
-            <CheckCircle2 className="size-3.5 text-accent shrink-0" />
-            <span>Konversi tertinggi pada tahap <strong>Disimpan → Kolaborasi (33.3%)</strong>.</span>
+          <div className="mt-5 flex items-center gap-1.5 border-t border-[#E3E7E2] pt-3 text-[11px] text-[#5C6B63]">
+            <CheckCircle2 className="size-3.5 shrink-0 text-[#123C30]" aria-hidden="true" />
+            {bestFunnelTransition ? (
+              <span>
+                Konversi tertinggi pada tahap{" "}
+                <strong className="text-[#172720]">
+                  {bestFunnelTransition.from} → {bestFunnelTransition.to} ({bestFunnelTransition.conversion}%)
+                </strong>
+                .
+              </span>
+            ) : (
+              <span>Belum ada data konversi pada rentang {range === "7d" ? "7 hari" : range === "90d" ? "90 hari" : "30 hari"} terakhir.</span>
+            )}
           </div>
         </div>
 
-        {/* POLISHED ACQUISITION CHANNELS */}
-        <div className="rounded-2xl border border-line/50 bg-surface p-5 sm:p-6 shadow-2xs flex flex-col justify-between">
+        {/* ACQUISITION CHANNELS */}
+        <div className="flex flex-col justify-between rounded-lg border border-[#E3E7E2] bg-white p-5">
           <div>
-            <div className="flex items-center justify-between border-b border-line/40 pb-3">
+            <div className="flex items-center justify-between border-b border-[#E3E7E2] pb-3">
               <div>
-                <h3 className="font-display text-base font-semibold text-forest flex items-center gap-1.5">
-                  <Share2 className="size-4 text-accent" />
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#172720]">
+                  <Share2 className="size-4 text-[#123C30]" aria-hidden="true" />
                   <span>Kanal Penemuan Usaha</span>
                 </h3>
-                <p className="text-xs text-muted mt-0.5">
+                <p className="mt-0.5 text-xs text-[#5C6B63]">
                   Distribusi sumber kunjungan yang mengarahkan mitra ke profil Anda.
                 </p>
               </div>
             </div>
 
-            {/* Horizontal Bars */}
-            <div className="mt-4 space-y-3.5">
-              {sources.map((src, idx) => {
+            <div className="mt-4 space-y-3">
+              {sortedSources.map((src, idx) => {
                 const IconComponent =
                   src.source === "explore" ? Compass :
                   src.source === "search" ? Search :
@@ -585,19 +623,19 @@ export function BusinessAnalyticsView({
                   <div key={src.source} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
-                        <IconComponent className="size-3.5 text-forest/65" />
-                        <span className="font-medium text-forest">{src.label}</span>
+                        <IconComponent className="size-3.5 text-[#5C6B63]" aria-hidden="true" />
+                        <span className="font-medium text-[#172720]">{src.label}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-forest">{src.count}</span>
-                        <span className="text-[11px] text-muted">({src.percentage}%)</span>
+                      <div className="flex items-center gap-1.5 tabular-nums">
+                        <span className="font-semibold text-[#172720]">{src.count}</span>
+                        <span className="text-[11px] text-[#5C6B63]">({src.percentage}%)</span>
                       </div>
                     </div>
 
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-line/40">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EDF4EE]">
                       <div
                         className={`h-full rounded-full transition-all duration-300 ${
-                          idx === 0 ? "bg-forest" : idx === 1 ? "bg-accent" : "bg-lime border border-forest/20"
+                          idx === 0 ? "bg-[#123C30]" : idx === 1 ? "bg-[#2C624D]" : "bg-[#AEDB70]"
                         }`}
                         style={{
                           width: `${Math.min(100, Math.max(src.count > 0 ? 4 : 0, src.percentage))}%`,
@@ -610,64 +648,78 @@ export function BusinessAnalyticsView({
             </div>
           </div>
 
-          {/* Mini-Summary Chips */}
-          <div className="mt-5 pt-3 border-t border-line/40 flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="rounded-md bg-soft-green px-2 py-0.5 text-forest font-medium">
-              Top: Jelajahi UMKM (47.6%)
-            </span>
-            <span className="rounded-md bg-ivory border border-line/50 px-2 py-0.5 text-muted">
-              Pencarian: 25.9%
-            </span>
-            <span className="rounded-md bg-ivory border border-line/50 px-2 py-0.5 text-muted">
-              Smart Matching: 18.4%
-            </span>
+          <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#E3E7E2] pt-3 text-[11px]">
+            {topSource && topSource.count > 0 ? (
+              <>
+                <span className="rounded bg-[#EDF4EE] px-2 py-0.5 font-medium text-[#123C30]">
+                  Utama: {topSource.label} ({topSource.percentage}%)
+                </span>
+                {sortedSources.slice(1, 3).map((src) => (
+                  <span
+                    key={src.source}
+                    className="rounded border border-[#E3E7E2] bg-[#F7F8F5] px-2 py-0.5 text-[#5C6B63]"
+                  >
+                    {src.label.split(" ")[0]}: {src.percentage}%
+                  </span>
+                ))}
+              </>
+            ) : (
+              <span className="text-[#5C6B63]">Belum ada distribusi sumber kunjungan pada periode ini.</span>
+            )}
           </div>
         </div>
       </div>
 
-      {/* 6. EDITORIAL INSIGHT SECTION (LIGHTWEIGHT & ACTIONABLE) */}
+      {/* 6. EDITORIAL INSIGHT SECTION */}
       <section aria-label="Catatan Kinerja & Rekomendasi">
-        <div className="rounded-2xl border border-line/50 bg-surface p-5 sm:p-6 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-line/40 pb-3">
+        <div className="rounded-lg border border-[#E3E7E2] bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E7E2] pb-3">
             <div className="flex items-center gap-2">
-              <Lightbulb className="size-4 text-accent" />
-              <h3 className="font-display text-base font-semibold text-forest">
+              <Lightbulb className="size-4 text-[#123C30]" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-[#172720]">
                 Catatan Kinerja &amp; Rekomendasi
               </h3>
             </div>
-            <span className="text-[11px] text-muted">Berbasis data aktivitas periode ini</span>
+            <span className="text-[11px] text-[#5C6B63]">Berbasis data aktivitas periode ini</span>
           </div>
 
-          {/* 3 Flowing Editorial Insight Points */}
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-5 text-xs leading-relaxed text-muted">
+          <div className="mt-4 grid grid-cols-1 gap-5 text-xs leading-relaxed text-[#5C6B63] md:grid-cols-3">
             <div className="space-y-1">
-              <strong className="text-forest block text-xs font-semibold">1. Dominasi Katalog UMKM</strong>
+              <strong className="block text-xs font-semibold text-[#172720]">1. Kanal Penemuan Utama</strong>
               <p>
-                Katalog publik menyumbang hampir 50% impresi awal. Mempertahankan keakuratan wilayah dan kategori F&amp;B menjaga profil tetap muncul pada pencarian mitra.
+                {topSource && topSource.count > 0
+                  ? `${topSource.label} menyumbang ${topSource.percentage}% kunjungan profil ${business.name}. Menjaga akurasi lokasi (${business.location}) dan kategori ${business.category} menjaga visibilitas tetap tinggi.`
+                  : `Belum ada kunjungan tercatat untuk ${business.name} pada periode ini. Pastikan profil sudah berstatus Terbit dan bagikan tautannya kepada calon mitra.`}
               </p>
             </div>
 
             <div className="space-y-1">
-              <strong className="text-forest block text-xs font-semibold">2. Efektivitas Nilai BMC</strong>
+              <strong className="block text-xs font-semibold text-[#172720]">2. Efektivitas Konversi Kemitraan</strong>
               <p>
-                Rasio 1 dari 3 mitra yang menyimpan profil berlanjut mengajukan kolaborasi (33.3%), membuktikan narasi model bisnis dinilai kredibel dan transparan.
+                {summary && summary.collabRequests > 0
+                  ? `Tercatat ${summary.collabRequests} permintaan kolaborasi dari ${summary.bookmarksCount} mitra yang menyimpan profil (${bookmarkToCollabStep?.conversion ?? 0}%). Narasi profil dan Business Model Canvas membantu mempercepat keputusan mitra.`
+                  : hasActivity
+                  ? `Profil telah dilihat ${summary?.profileViews ?? 0} kali dan disimpan ${summary?.bookmarksCount ?? 0} kali. Perjelas target kebutuhan kemitraan agar lebih banyak mitra mengirim proposal.`
+                  : `Lengkapi 9 blok Business Model Canvas dan kebutuhan kemitraan agar calon mitra langsung memahami peluang kerja sama saat membuka profil.`}
               </p>
             </div>
 
             <div className="space-y-1">
-              <strong className="text-forest block text-xs font-semibold">3. Potensi Smart Matching</strong>
+              <strong className="block text-xs font-semibold text-[#172720]">3. Pertumbuhan &amp; Kelengkapan Data</strong>
               <p>
-                Memperbarui catatan perkembangan usaha (milestone) tahun berjalan membantu sistem mempertahankan skor kecocokan tinggi di atas 85%.
+                {summary && summary.viewsChange > 0
+                  ? `Kunjungan profil meningkat +${summary.viewsChange}% dibanding periode sebelumnya. Terus perbarui milestone perjalanan usaha agar skor kecocokan Smart Matching tetap optimal.`
+                  : `Memperbarui milestone perkembangan usaha dan cerita terbaru membantu profil ${business.name} lebih mudah muncul di rekomendasi Smart Matching mitra.`}
               </p>
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-line/40 flex items-center justify-between text-xs">
-            <span className="text-muted text-[11px]">Ingin memperbarui cerita atau target kemitraan?</span>
+          <div className="mt-4 flex items-center justify-between border-t border-[#E3E7E2] pt-3 text-xs">
+            <span className="text-[11px] text-[#5C6B63]">Ingin memperbarui cerita atau target kemitraan?</span>
             <button
               type="button"
               onClick={onNavigateToProfiles}
-              className="inline-flex items-center gap-1 font-semibold text-forest hover:underline cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#123C30] hover:underline"
             >
               <span>Perbarui Profil Bisnis</span>
               <ArrowRight className="size-3" />

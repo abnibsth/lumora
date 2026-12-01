@@ -26,10 +26,10 @@ export function BusinessBookmarkAction({
         className={buttonStyles({
           variant: "secondary",
           className: cn(
-            "w-full sm:w-auto flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl font-semibold transition-all duration-200",
+            "w-full sm:w-auto flex items-center justify-center gap-2 min-h-11 px-4 rounded-lg text-sm font-medium transition-colors",
             saved
-              ? "bg-soft-green/80 border-forest/40 text-forest shadow-xs"
-              : "border-line-strong bg-surface text-forest hover:bg-soft-green/60 active:scale-[0.98]"
+              ? "bg-[#EDF4EE] border border-[#123C30]/35 text-[#123C30]"
+              : "border border-[#CFD6CE] bg-white text-[#172720] hover:bg-[#EDF4EE]"
           ),
         })}
       >

@@ -12,5 +12,12 @@ const content = {
 export function WorkspacePageHeader({ view }: { view: WorkspaceView }) {
   if (!(view in content)) return null;
   const [title, description] = content[view as keyof typeof content];
-  return <header className="mb-6"><h1 className="text-2xl font-semibold tracking-tight text-forest">{title}</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-muted">{description}</p></header>;
+  return (
+    <header className="mb-5">
+      <h1 className="text-xl font-semibold tracking-tight text-[#172720] sm:text-2xl">
+        {title}
+      </h1>
+      <p className="mt-1 max-w-2xl text-sm text-[#5C6B63]">{description}</p>
+    </header>
+  );
 }

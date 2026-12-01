@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { RegisterForm } from "@/components/auth/register-form";
 import { getMeApi } from "@/lib/api";
-import { ROUTES } from "@/lib/constants";
+import { getRedirectTarget } from "@/lib/redirect";
 
 export const metadata: Metadata = {
   title: "Buat Akun",
@@ -14,17 +14,18 @@ export const metadata: Metadata = {
 export default async function RegisterPage({
   searchParams,
 }: {
-  searchParams: Promise<{ role?: string | string[] }>;
+  searchParams: Promise<{ role?: string | string[]; next?: string | string[] }>;
 }) {
-  const { role } = await searchParams;
+  const resolved = await searchParams;
+  const redirectTo = getRedirectTarget(resolved.next);
   const cookie = (await cookies()).toString();
   const user = await getMeApi(cookie);
 
   if (user) {
-    redirect(ROUTES.dashboard);
+    redirect(redirectTo);
   }
 
-  const initialRole = role === "mitra" ? "mitra" : "umkm";
+  const initialRole = resolved.role === "mitra" ? "mitra" : "umkm";
 
   return (
     <div className="min-h-dvh bg-ivory flex items-center justify-center py-4 sm:py-6 lg:py-8 px-4 sm:px-6 lg:px-8">
@@ -36,7 +37,7 @@ export default async function RegisterPage({
             </div>
           }
         >
-          <RegisterForm initialRole={initialRole} />
+          <RegisterForm initialRole={initialRole} redirectTo={redirectTo} />
         </Suspense>
       </div>
     </div>

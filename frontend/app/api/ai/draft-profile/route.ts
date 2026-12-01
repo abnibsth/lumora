@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { getMeApi } from "@/lib/api";
 import { BUSINESS_CATEGORIES, type AIDraftProfile, type BusinessCategory } from "@/types/business";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
+const draftBuckets = new Map<string, { count: number; expires: number }>();
 
 const SYSTEM_INSTRUCTION = `Kamu adalah LUMORA AI, asisten bisnis cerdas untuk UMKM Indonesia pada platform LUMORA.
 Tugas: Dari fakta dan narasi yang diberikan pemilik usaha, susun draf profil usaha terstruktur, perjalanan usaha (milestones), Business Model Canvas (BMC), serta kebutuhan kemitraan.
@@ -110,6 +114,37 @@ function sanitizeDraft(raw: Partial<AIDraftProfile>): AIDraftProfile {
 }
 
 export async function POST(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== request.nextUrl.origin) {
+    return NextResponse.json(
+      { error: { code: "forbidden", message: "Permintaan tidak diizinkan." } },
+      { status: 403 }
+    );
+  }
+
+  const cookieHeader = (await cookies()).toString();
+  const user = await getMeApi(cookieHeader);
+  if (!user) {
+    return NextResponse.json(
+      { error: { code: "unauthenticated", message: "Silakan masuk terlebih dahulu untuk menggunakan Lumora AI." } },
+      { status: 401 }
+    );
+  }
+
+  const now = Date.now();
+  for (const [id, b] of draftBuckets) {
+    if (b.expires <= now) draftBuckets.delete(id);
+  }
+  const bucket = draftBuckets.get(user.id) ?? { count: 0, expires: now + 3_600_000 };
+  if (bucket.count >= 20) {
+    return NextResponse.json(
+      { error: { code: "rate_limited", message: "Batas penggunaan AI per jam tercapai. Coba lagi nanti." } },
+      { status: 429 }
+    );
+  }
+  bucket.count += 1;
+  draftBuckets.set(user.id, bucket);
+
   const key = process.env.CHAT_AI_API_KEY;
   if (!key) {
     return NextResponse.json(
@@ -163,6 +198,7 @@ export async function POST(request: NextRequest) {
           { role: "user", content: `Berikut narasi pemilik usaha:\n"""\n${narrative}\n"""` },
         ],
       }),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(50_000)]),
       cache: "no-store",
     });
 

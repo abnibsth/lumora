@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import type {
@@ -8,8 +9,38 @@ import type {
 } from "@/types/homepage";
 import { DEFAULT_HOMEPAGE_CONTENT } from "./homepage-defaults";
 
-const STORAGE_DIR = path.join(process.cwd(), "data");
-const STORAGE_FILE = path.join(STORAGE_DIR, "homepage-store.json");
+const PRIMARY_STORAGE_DIR = path.join(process.cwd(), "data");
+const FALLBACK_STORAGE_DIR = path.join(os.tmpdir(), "lumora-homepage-data");
+const STORAGE_FILENAME = "homepage-store.json";
+
+function resolveWritableDir(): string {
+  for (const dir of [PRIMARY_STORAGE_DIR, FALLBACK_STORAGE_DIR]) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch {
+      // Try next storage directory (e.g. /tmp on read-only serverless hosts like Vercel)
+    }
+  }
+  return FALLBACK_STORAGE_DIR;
+}
+
+function resolveExistingFile(): string | null {
+  for (const dir of [PRIMARY_STORAGE_DIR, FALLBACK_STORAGE_DIR]) {
+    const candidate = path.join(dir, STORAGE_FILENAME);
+    try {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    } catch {
+      // Ignore inaccessible path
+    }
+  }
+  return null;
+}
 
 function getInitialState(): HomepageAdminState {
   return {
@@ -23,15 +54,17 @@ function getInitialState(): HomepageAdminState {
 
 export function readHomepageStore(): HomepageAdminState {
   try {
-    if (!fs.existsSync(STORAGE_DIR)) {
-      fs.mkdirSync(STORAGE_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(STORAGE_FILE)) {
+    const existingFile = resolveExistingFile();
+    if (!existingFile) {
       const initial = getInitialState();
-      fs.writeFileSync(STORAGE_FILE, JSON.stringify(initial, null, 2), "utf-8");
+      try {
+        writeHomepageStore(initial);
+      } catch {
+        // Return in-memory default if filesystem is completely read-only
+      }
       return initial;
     }
-    const data = fs.readFileSync(STORAGE_FILE, "utf-8");
+    const data = fs.readFileSync(existingFile, "utf-8");
     const parsed = JSON.parse(data) as HomepageAdminState;
     if (!parsed || !parsed.draftContent) {
       return getInitialState();
@@ -44,13 +77,11 @@ export function readHomepageStore(): HomepageAdminState {
 }
 
 function writeHomepageStore(state: HomepageAdminState): void {
-  if (!fs.existsSync(STORAGE_DIR)) {
-    fs.mkdirSync(STORAGE_DIR, { recursive: true });
-  }
-  // Write to temporary file first then rename for atomic persistence
-  const tempFile = `${STORAGE_FILE}.tmp.${Date.now()}`;
+  const dir = resolveWritableDir();
+  const targetFile = path.join(dir, STORAGE_FILENAME);
+  const tempFile = `${targetFile}.tmp.${Date.now()}`;
   fs.writeFileSync(tempFile, JSON.stringify(state, null, 2), "utf-8");
-  fs.renameSync(tempFile, STORAGE_FILE);
+  fs.renameSync(tempFile, targetFile);
 }
 
 // Get content for the public landing page (published revision or fallback)

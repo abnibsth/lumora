@@ -18,6 +18,10 @@ const (
 
 	CollabDirectionPartnerToUMKM = "partner_to_umkm"
 	CollabDirectionUMKMToPartner = "umkm_to_partner"
+
+	MessageTypeText        = "text"
+	MessageTypeCollabEvent = "collaboration_event"
+	MessageTypeSystem      = "system"
 )
 
 func ValidCollabStatus(status string) bool {
@@ -32,6 +36,15 @@ func ValidCollabStatus(status string) bool {
 
 func ValidCollabDirection(dir string) bool {
 	return dir == CollabDirectionPartnerToUMKM || dir == CollabDirectionUMKMToPartner
+}
+
+func ValidReportReason(reason string) bool {
+	switch reason {
+	case "spam", "harassment", "fraud", "inappropriate", "other":
+		return true
+	default:
+		return false
+	}
 }
 
 // CollaborationRequest represents a formal partnership request between Mitra and UMKM.
@@ -113,6 +126,7 @@ type CreateCollaborationRequestInput struct {
 	ReceiverUserID    string `json:"receiverUserId"`
 	BusinessID        string `json:"businessId"`
 	PartnerProfileID  string `json:"partnerProfileId"`
+	ConversationID    string `json:"conversationId"`
 	Direction         string `json:"direction"`
 	CollaborationType string `json:"collaborationType"`
 	Title             string `json:"title"`
@@ -124,6 +138,7 @@ func (in *CreateCollaborationRequestInput) Sanitize() {
 	in.ReceiverUserID = strings.TrimSpace(in.ReceiverUserID)
 	in.BusinessID = strings.TrimSpace(in.BusinessID)
 	in.PartnerProfileID = strings.TrimSpace(in.PartnerProfileID)
+	in.ConversationID = strings.TrimSpace(in.ConversationID)
 	in.Direction = strings.TrimSpace(in.Direction)
 	in.CollaborationType = NormalizeTaxonomyIdentifier(in.CollaborationType)
 	in.Title = strings.TrimSpace(in.Title)
@@ -133,14 +148,14 @@ func (in *CreateCollaborationRequestInput) Sanitize() {
 
 func (in *CreateCollaborationRequestInput) Validate() error {
 	in.Sanitize()
-	if in.ReceiverUserID == "" && in.BusinessID == "" && in.PartnerProfileID == "" {
+	if in.ReceiverUserID == "" && in.BusinessID == "" && in.PartnerProfileID == "" && in.ConversationID == "" {
 		return invalid("Penerima atau bisnis tujuan kolaborasi wajib ditentukan.")
 	}
 	if !ValidCollabDirection(in.Direction) {
 		return invalid("Arah pengajuan kolaborasi tidak valid.")
 	}
 	if !ValidTaxonomyIdentifier(in.CollaborationType) {
-		return invalid("Jenis kemitraan tidak dikenal dalam Master Taxonomy.")
+		return invalid("Jenis kemitraan tidak valid.")
 	}
 	if in.Title == "" {
 		return invalid("Judul pengajuan kolaborasi wajib diisi.")
@@ -165,41 +180,122 @@ type RespondCollaborationInput struct {
 }
 
 // -----------------------------------------------------------------------------
-// INBOX & CONVERSATION MODELS
+// INBOX & DIRECT MESSAGING MODELS
 // -----------------------------------------------------------------------------
 
-type Message struct {
-	ID             string     `json:"id"`
-	ConversationID string     `json:"conversationId"`
-	SenderID       string     `json:"senderId"`
-	SenderName     string     `json:"senderName"`
-	Content        string     `json:"content"`
-	ReadAt         *time.Time `json:"readAt,omitempty"`
-	CreatedAt      time.Time  `json:"createdAt"`
-}
-
-type Conversation struct {
+// CollaborationCard is hydrated live from collaboration_requests on read so
+// conversation event cards never diverge from the authoritative database status.
+type CollaborationCard struct {
 	ID                     string    `json:"id"`
-	CollaborationRequestID string    `json:"collaborationRequestId"`
-	RequestTitle           string    `json:"requestTitle"`
+	Title                  string    `json:"title"`
 	CollaborationType      string    `json:"collaborationType"`
 	CollaborationTypeLabel string    `json:"collaborationTypeLabel"`
-	OtherParticipantID     string    `json:"otherParticipantId"`
-	OtherParticipantName   string    `json:"otherParticipantName"`
-	OtherParticipantRole   string    `json:"otherParticipantRole"`
-	OtherParticipantAvatar string    `json:"otherParticipantAvatar,omitempty"`
-	LastMessage            *Message  `json:"lastMessage,omitempty"`
-	UnreadCount            int       `json:"unreadCount"`
+	Status                 string    `json:"status"`
+	Direction              string    `json:"direction"`
+	SenderUserID           string    `json:"senderUserId"`
+	ReceiverUserID         string    `json:"receiverUserId"`
 	CreatedAt              time.Time `json:"createdAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 }
 
+type Message struct {
+	ID                     string             `json:"id"`
+	ConversationID         string             `json:"conversationId"`
+	SenderID               string             `json:"senderId"`
+	SenderName             string             `json:"senderName"`
+	Content                string             `json:"content"`
+	MessageType            string             `json:"messageType"`
+	CollaborationRequestID string             `json:"collaborationRequestId,omitempty"`
+	Collaboration          *CollaborationCard `json:"collaboration,omitempty"`
+	ClientMessageID        string             `json:"clientMessageId,omitempty"`
+	ReadAt                 *time.Time         `json:"readAt,omitempty"`
+	CreatedAt              time.Time          `json:"createdAt"`
+}
+
+type Conversation struct {
+	ID                     string             `json:"id"`
+	CollaborationRequestID string             `json:"collaborationRequestId,omitempty"`
+	RequestTitle           string             `json:"requestTitle,omitempty"`
+	CollaborationType      string             `json:"collaborationType,omitempty"`
+	CollaborationTypeLabel string             `json:"collaborationTypeLabel,omitempty"`
+	BusinessID             string             `json:"businessId,omitempty"`
+	BusinessName           string             `json:"businessName,omitempty"`
+	BusinessSlug           string             `json:"businessSlug,omitempty"`
+	BusinessCategory       string             `json:"businessCategory,omitempty"`
+	BusinessLocation       string             `json:"businessLocation,omitempty"`
+	BusinessLogo           string             `json:"businessLogo,omitempty"`
+	BusinessCoverImage     string             `json:"businessCoverImage,omitempty"`
+	PartnerCompanyName     string             `json:"partnerCompanyName,omitempty"`
+	PartnerType            string             `json:"partnerType,omitempty"`
+	OtherParticipantID     string             `json:"otherParticipantId"`
+	OtherParticipantName   string             `json:"otherParticipantName"`
+	OtherParticipantRole   string             `json:"otherParticipantRole"`
+	OtherParticipantAvatar string             `json:"otherParticipantAvatar,omitempty"`
+	BlockedByUserID        string             `json:"blockedByUserId,omitempty"`
+	BlockedAt              *time.Time         `json:"blockedAt,omitempty"`
+	LatestCollaboration    *CollaborationCard `json:"latestCollaboration,omitempty"`
+	LastMessage            *Message           `json:"lastMessage,omitempty"`
+	UnreadCount            int                `json:"unreadCount"`
+	CreatedAt              time.Time          `json:"createdAt"`
+	UpdatedAt              time.Time          `json:"updatedAt"`
+}
+
+type DirectTargetBusiness struct {
+	ID         string `json:"id"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Category   string `json:"category"`
+	Location   string `json:"location"`
+	Logo       string `json:"logo,omitempty"`
+	CoverImage string `json:"coverImage,omitempty"`
+	OwnerName  string `json:"ownerName"`
+	OwnerRole  string `json:"ownerRole"`
+}
+
+type DirectConversationLookup struct {
+	Business     DirectTargetBusiness `json:"business"`
+	Conversation *Conversation        `json:"conversation,omitempty"`
+}
+
+type StartDirectMessageInput struct {
+	BusinessID      string `json:"businessId"`
+	BusinessSlug    string `json:"businessSlug"`
+	Content         string `json:"content"`
+	ClientMessageID string `json:"clientMessageId"`
+}
+
+func (in *StartDirectMessageInput) Sanitize() {
+	in.BusinessID = strings.TrimSpace(in.BusinessID)
+	in.BusinessSlug = strings.TrimSpace(in.BusinessSlug)
+	in.Content = strings.TrimSpace(in.Content)
+	in.ClientMessageID = strings.TrimSpace(in.ClientMessageID)
+}
+
+func (in *StartDirectMessageInput) Validate() error {
+	in.Sanitize()
+	if in.BusinessID == "" && in.BusinessSlug == "" {
+		return invalid("Bisnis tujuan wajib ditentukan.")
+	}
+	if in.Content == "" {
+		return invalid("Isi pesan tidak boleh kosong.")
+	}
+	if len(in.Content) > 4000 {
+		return invalid(fmt.Sprintf("Pesan maksimal 4000 karakter, diterima %d karakter.", len(in.Content)))
+	}
+	if len(in.ClientMessageID) > 64 {
+		return invalid("Identitas pesan tidak valid.")
+	}
+	return nil
+}
+
 type SendMessageInput struct {
-	Content string `json:"content"`
+	Content         string `json:"content"`
+	ClientMessageID string `json:"clientMessageId"`
 }
 
 func (in *SendMessageInput) Sanitize() {
 	in.Content = strings.TrimSpace(in.Content)
+	in.ClientMessageID = strings.TrimSpace(in.ClientMessageID)
 }
 
 func (in *SendMessageInput) Validate() error {
@@ -210,12 +306,40 @@ func (in *SendMessageInput) Validate() error {
 	if len(in.Content) > 4000 {
 		return invalid(fmt.Sprintf("Pesan maksimal 4000 karakter, diterima %d karakter.", len(in.Content)))
 	}
+	if len(in.ClientMessageID) > 64 {
+		return invalid("Identitas pesan tidak valid.")
+	}
 	return nil
 }
 
+type ReportConversationInput struct {
+	Reason  string `json:"reason"`
+	Details string `json:"details"`
+}
+
+func (in *ReportConversationInput) Validate() error {
+	in.Reason = strings.ToLower(strings.TrimSpace(in.Reason))
+	in.Details = strings.TrimSpace(in.Details)
+	if !ValidReportReason(in.Reason) {
+		return invalid("Alasan laporan tidak valid.")
+	}
+	if len(in.Details) > 1000 {
+		return invalid("Detail laporan maksimal 1000 karakter.")
+	}
+	return nil
+}
+
+type InboxUnreadSummary struct {
+	UnreadCount         int64 `json:"unreadCount"`
+	UnreadConversations int64 `json:"unreadConversations"`
+}
+
 type MessageList struct {
-	Items []Message `json:"items"`
-	Total int64     `json:"total"`
-	Page  int       `json:"page"`
-	Limit int       `json:"limit"`
+	Items        []Message     `json:"items"`
+	Total        int64         `json:"total"`
+	Page         int           `json:"page"`
+	Limit        int           `json:"limit"`
+	HasMore      bool          `json:"hasMore"`
+	OldestCursor string        `json:"oldestCursor,omitempty"`
+	Conversation *Conversation `json:"conversation,omitempty"`
 }

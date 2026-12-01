@@ -77,108 +77,124 @@ export function WorkspaceSidebar({
   const collapsed = !isMobile && state === "collapsed";
 
   return (
-    <Sidebar collapsible="icon" className="border-r-0">
+    <Sidebar collapsible="icon" className="border-r border-white/10">
       <div className={`${styles.navigation} flex h-full min-h-0 flex-col`}>
-        <SidebarHeader className={collapsed ? "items-center px-3 py-4" : "p-3 sm:p-4"}>
-          <div
-            className={
-              collapsed
-                ? "flex w-full justify-center"
-                : "flex items-center justify-between rounded-xl bg-ivory px-3.5 py-2"
-            }
-          >
-            {collapsed ? (
-              <button
-                type="button"
-                onClick={() => onNavigate("overview")}
-                aria-label="LUMORA — beranda"
-                className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-ivory focus-visible:outline-2 focus-visible:outline-forest"
-              >
-                <Image
-                  src="/img/logo-symbol.png"
-                  alt=""
-                  width={301}
-                  height={422}
-                  loading="eager"
-                  sizes="26px"
-                  className="h-9 w-auto object-contain"
-                />
-              </button>
-            ) : (
-              <Logo
-                onClick={() => {
-                  onNavigate("overview");
-                  if (isMobile) setOpenMobile(false);
-                }}
+        {/* Clean Brand Header without bulky white box */}
+        <SidebarHeader
+          className={
+            collapsed
+              ? "flex h-14 items-center justify-center border-b border-white/10 px-2"
+              : "flex h-14 flex-row items-center justify-between border-b border-white/10 px-4"
+          }
+        >
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={() => onNavigate("overview")}
+              aria-label="LUMORA — beranda"
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-[#AEDB70]"
+            >
+              <Image
+                src="/img/logo-symbol.png"
+                alt=""
+                width={301}
+                height={422}
+                loading="eager"
+                sizes="22px"
+                className="h-5 w-auto object-contain brightness-0 invert"
               />
-            )}
-            {isMobile ? (
-              <button
-                type="button"
-                aria-label="Tutup navigasi"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-forest hover:bg-forest/10 transition-colors ml-2"
-                onClick={() => setOpenMobile(false)}
-              >
-                <X className="size-4" />
-              </button>
-            ) : null}
-          </div>
+            </button>
+          ) : (
+            <Logo
+              tone="light"
+              className="[&_img]:h-6 sm:[&_img]:h-6.5 focus-visible:outline-[#AEDB70]"
+              onClick={() => {
+                onNavigate("overview");
+                if (isMobile) setOpenMobile(false);
+              }}
+            />
+          )}
+          {isMobile ? (
+            <button
+              type="button"
+              aria-label="Tutup navigasi"
+              className="ml-2 flex size-8 shrink-0 items-center justify-center rounded-md text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+              onClick={() => setOpenMobile(false)}
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
         </SidebarHeader>
-        <SidebarContent className={`gap-3 ${collapsed ? "px-3" : "px-2"}`}>
-          <nav aria-label="Navigasi workspace">
-            {groups.map((group) => (
-              <SidebarGroup key={group.label} className="px-0">
+
+        {/* Refined Navigation Groups with clean hairline separation */}
+        <SidebarContent className={`py-3 ${collapsed ? "px-2" : "px-3"}`}>
+          <nav aria-label="Navigasi workspace" className="space-y-3">
+            {groups.map((group, groupIdx) => (
+              <SidebarGroup
+                key={group.label}
+                className={`p-0 ${groupIdx > 0 ? "border-t border-white/10 pt-3" : ""}`}
+              >
                 {!collapsed ? (
-                  <SidebarGroupLabel className="text-[11px] font-medium tracking-wide text-white/65">
+                  <SidebarGroupLabel className="mb-1 h-6 px-2.5 text-[11px] font-medium uppercase tracking-wider text-white/45">
                     {group.label}
                   </SidebarGroupLabel>
                 ) : null}
-                <SidebarMenu className="gap-1">
-                  {group.items.map((item) => (
-                    <SidebarMenuItem key={item.label}>
-                      <SidebarMenuButton
-                        size="lg"
-                        className={`${styles.menuButton} min-h-11 ${
-                          collapsed ? "justify-center" : ""
-                        } hover:bg-white/10 ${
-                          view === item.view ? "bg-lime text-forest font-semibold" : "text-white"
-                        }`}
-                        isActive={view === item.view}
-                        aria-current={view === item.view ? "page" : undefined}
-                        aria-label={item.view ? item.label : `${item.label} — Segera Hadir`}
-                        aria-disabled={!item.view || undefined}
-                        onClick={(event) => {
-                          if (!item.view) {
-                            event.preventDefault();
-                            return;
-                          }
-                          onNavigate(item.view);
-                          setOpenMobile(false);
-                        }}
-                      >
-                        <item.icon aria-hidden="true" />
-                        {!collapsed ? <span>{item.label}</span> : null}
-                        {!item.view && !collapsed ? (
-                          <span className="ml-auto text-[9px]">Segera Hadir</span>
-                        ) : null}
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
+                <SidebarMenu className="gap-0.5">
+                  {group.items.map((item) => {
+                    const isActive = view === item.view;
+                    return (
+                      <SidebarMenuItem key={item.label}>
+                        <SidebarMenuButton
+                          tooltip={collapsed ? item.label : undefined}
+                          className={`${styles.menuButton} h-9 gap-2.5 px-2.5 text-[13.5px] ${
+                            collapsed ? "justify-center" : ""
+                          } ${
+                            isActive
+                              ? "font-medium text-white"
+                              : "text-white/75 hover:text-white"
+                          }`}
+                          isActive={isActive}
+                          aria-current={isActive ? "page" : undefined}
+                          aria-label={item.view ? item.label : `${item.label} — Segera Hadir`}
+                          aria-disabled={!item.view || undefined}
+                          onClick={(event) => {
+                            if (!item.view) {
+                              event.preventDefault();
+                              return;
+                            }
+                            onNavigate(item.view);
+                            setOpenMobile(false);
+                          }}
+                        >
+                          <item.icon
+                            className={`size-4 shrink-0 ${isActive ? "text-[#AEDB70]" : "text-white/60"}`}
+                            aria-hidden="true"
+                          />
+                          {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                          {!item.view && !collapsed ? (
+                            <span className="ml-auto text-[10px] text-white/45">Segera</span>
+                          ) : null}
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
                 </SidebarMenu>
               </SidebarGroup>
             ))}
           </nav>
         </SidebarContent>
-        <SidebarFooter className="border-t border-white/15 p-3 pb-8 sm:pb-3">
+
+        {/* Subtle Footer Action */}
+        <SidebarFooter className="border-t border-white/10 p-2.5 pb-6 sm:pb-2.5">
           <SidebarMenuButton
             asChild
-            size="lg"
-            className={`${styles.menuButton} min-h-11 text-white hover:bg-white/10 ${
+            tooltip={collapsed ? "Lihat website" : undefined}
+            className={`${styles.menuButton} h-9 gap-2.5 px-2.5 text-white/70 hover:text-white ${
               collapsed ? "justify-center" : ""
             }`}
           >
             <Link href="/" aria-label="Lihat website">
-              <ArrowUpRight aria-hidden="true" />
+              <ArrowUpRight className="text-white/55" aria-hidden="true" />
               {!collapsed ? <span>Lihat website</span> : null}
             </Link>
           </SidebarMenuButton>

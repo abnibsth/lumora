@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AccountSettings } from "@/components/dashboard/account-settings";
+import { MessagingWorkspace } from "@/components/messaging/messaging-workspace";
 import { PartnerShell } from "./partner-shell";
 import { PartnerOverview } from "./partner-overview";
 import { PartnerExploreView } from "./partner-explore-view";
@@ -10,12 +11,13 @@ import { PartnerSavedView } from "./partner-saved-view";
 import { PartnerProfileView } from "./partner-profile-view";
 import { PartnerPreferencesView } from "./partner-preferences-view";
 import { PartnerRequestsView } from "./partner-requests-view";
-import { PartnerInboxView } from "./partner-inbox-view";
 import { PartnerHistoryView } from "./partner-history-view";
 import { PartnerNotificationsView } from "./partner-notifications-view";
 import {
   addBookmarkApi,
   fetchBookmarks,
+  fetchInboxUnreadSummary,
+  fetchPartnerMatches,
   fetchUnreadNotificationCount,
   logoutApi,
   removeBookmarkApi,
@@ -54,6 +56,7 @@ export function PartnerDashboard({
   initialProfile,
   initialPreferences,
   initialMatches,
+  initialMatchesError,
   initialBookmarks,
   recentBusinesses,
   defaultSidebarOpen = true,
@@ -63,6 +66,7 @@ export function PartnerDashboard({
   initialProfile: PartnerProfile;
   initialPreferences: PartnerPreferences;
   initialMatches?: BusinessMatchList;
+  initialMatchesError?: string;
   initialBookmarks: Business[];
   recentBusinesses: Business[];
   defaultSidebarOpen?: boolean;
@@ -70,52 +74,110 @@ export function PartnerDashboard({
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryView = searchParams.get("view") || initialView || null;
+  const queryConversation = searchParams.get("conversation") || undefined;
+  const queryBusinessSlug = searchParams.get("businessSlug") || undefined;
 
   const [view, setView] = useState<PartnerDashboardView>(() =>
     resolvePartnerView(queryView),
   );
   const [user, setUser] = useState<User>(initialUser);
   const [profile, setProfile] = useState<PartnerProfile>(initialProfile);
-  const [preferences, setPreferences] = useState<PartnerPreferences>(initialPreferences);
-  const [matches] = useState<BusinessMatchList | undefined>(initialMatches);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(undefined);
-
-  function handleOpenConversation(convId?: string) {
-    if (convId) {
-      setSelectedConversationId(convId);
-    }
-    handleViewChange("inbox");
-  }
+  const [preferences, setPreferences] =
+    useState<PartnerPreferences>(initialPreferences);
+  const [matches, setMatches] = useState<BusinessMatchList | undefined>(
+    initialMatches,
+  );
+  const [matchesLoading, setMatchesLoading] = useState(false);
+  const [matchesError, setMatchesError] = useState<string | null>(
+    initialMatchesError ?? null,
+  );
+  const [selectedConversationId, setSelectedConversationId] = useState<
+    string | undefined
+  >(queryConversation);
+  const [targetBusinessSlug, setTargetBusinessSlug] = useState<
+    string | undefined
+  >(queryBusinessSlug);
   const [bookmarks, setBookmarks] = useState<Business[]>(initialBookmarks);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const [logoutPending, setLogoutPending] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [, startTransition] = useTransition();
 
-  useEffect(() => {
-    let active = true;
-    fetchUnreadNotificationCount().then((res) => {
-      if (active && res.ok && typeof res.unreadCount === "number") {
-        setUnreadNotifCount(res.unreadCount);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [view]);
-
-  // Sync state if query param changes externally (e.g. back/forward navigation)
-  useEffect(() => {
-    setView(resolvePartnerView(queryView));
-  }, [queryView]);
+  const refreshMatches = useCallback(async () => {
+    setMatchesLoading(true);
+    setMatchesError(null);
+    const res = await fetchPartnerMatches({ limit: 6 });
+    setMatchesLoading(false);
+    if (res.ok && res.data) {
+      setMatches(res.data);
+    } else {
+      setMatchesError(res.error || "Rekomendasi kemitraan gagal dimuat.");
+    }
+  }, []);
 
   function handleViewChange(nextView: PartnerDashboardView) {
     setView(nextView);
+    if (nextView !== "inbox") {
+      setTargetBusinessSlug(undefined);
+    }
     startTransition(() => {
-      const url = nextView === "dashboard" ? "/dashboard" : `/dashboard?view=${nextView}`;
+      const url =
+        nextView === "dashboard" ? "/dashboard" : `/dashboard?view=${nextView}`;
       router.push(url, { scroll: false });
     });
   }
+
+  function handleOpenConversation(convId?: string) {
+    setTargetBusinessSlug(undefined);
+    if (convId) {
+      setSelectedConversationId(convId);
+    }
+    setView("inbox");
+    startTransition(() => {
+      const url = convId
+        ? `/dashboard?view=inbox&conversation=${encodeURIComponent(convId)}`
+        : "/dashboard?view=inbox";
+      router.push(url, { scroll: false });
+    });
+  }
+
+  const refreshBadges = useCallback(async () => {
+    const [notifRes, inboxRes] = await Promise.all([
+      fetchUnreadNotificationCount(),
+      fetchInboxUnreadSummary(),
+    ]);
+    if (notifRes.ok && typeof notifRes.unreadCount === "number") {
+      setUnreadNotifCount(notifRes.unreadCount);
+    }
+    if (inboxRes.ok && inboxRes.summary) {
+      setUnreadMessageCount(inboxRes.summary.unreadConversations);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBadges();
+  }, [view, refreshBadges]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void refreshBadges();
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [refreshBadges]);
+
+  // Sync state if query param changes externally (e.g., deep link or back/forward navigation)
+  useEffect(() => {
+    setView(resolvePartnerView(queryView));
+    if (queryConversation) {
+      setSelectedConversationId(queryConversation);
+    }
+    if (queryBusinessSlug) {
+      setTargetBusinessSlug(queryBusinessSlug);
+    }
+  }, [queryView, queryConversation, queryBusinessSlug]);
 
   async function handleToggleBookmark(slug: string) {
     const isSaved = bookmarks.some((b) => b.slug === slug);
@@ -131,7 +193,9 @@ export function PartnerDashboard({
       const result = await addBookmarkApi(slug);
       setPendingSlug(null);
       if (result.ok) {
-        const target = recentBusinesses.find((b) => b.slug === slug);
+        const target =
+          recentBusinesses.find((b) => b.slug === slug) ??
+          matches?.items.find((m) => m.business.slug === slug)?.business;
         if (target) {
           setBookmarks((current) => [target, ...current]);
         } else {
@@ -156,13 +220,16 @@ export function PartnerDashboard({
       user={user}
       view={view}
       onViewChange={handleViewChange}
+      onNavigateToInbox={handleOpenConversation}
       onLogout={handleLogout}
       logoutPending={logoutPending}
       savedCount={bookmarks.length}
+      unreadMessageCount={unreadMessageCount}
       unreadNotifCount={unreadNotifCount}
+      onUnreadCountChange={setUnreadNotifCount}
       defaultSidebarOpen={defaultSidebarOpen}
     >
-      <div className="space-y-4 sm:space-y-5">
+      <div className="space-y-4">
         {view === "dashboard" ? (
           <PartnerOverview
             user={user}
@@ -170,7 +237,11 @@ export function PartnerDashboard({
             preferences={preferences}
             bookmarks={bookmarks}
             matches={matches}
+            matchesLoading={matchesLoading}
+            matchesError={matchesError}
+            onRetryMatches={() => void refreshMatches()}
             onNavigate={handleViewChange}
+            onOpenConversation={handleOpenConversation}
             onToggleBookmark={handleToggleBookmark}
             pendingSlug={pendingSlug}
           />
@@ -209,6 +280,7 @@ export function PartnerDashboard({
             initialPreferences={preferences}
             onPreferencesUpdated={(updated) => {
               setPreferences(updated);
+              void refreshMatches();
             }}
           />
         ) : null}
@@ -221,9 +293,14 @@ export function PartnerDashboard({
         ) : null}
 
         {view === "inbox" ? (
-          <PartnerInboxView
+          <MessagingWorkspace
             user={user}
             initialConversationId={selectedConversationId}
+            initialBusinessSlug={targetBusinessSlug}
+            onExplore={() => handleViewChange("explore")}
+            onNavigateRequests={() => handleViewChange("requests")}
+            onNavigateHistory={() => handleViewChange("history")}
+            onUnreadChange={setUnreadMessageCount}
           />
         ) : null}
 
@@ -245,16 +322,19 @@ export function PartnerDashboard({
         ) : null}
 
         {view === "settings" ? (
-          <div className="mx-auto max-w-4xl space-y-6">
+          <div className="space-y-5">
             <div>
-              <h1 className="font-display text-2xl font-semibold text-forest sm:text-3xl">
-                Pengaturan Akun Mitra
+              <h1 className="text-2xl font-semibold tracking-tight text-[#172720] sm:text-[26px]">
+                Pengaturan Akun
               </h1>
-              <p className="mt-1 text-sm text-muted">
+              <p className="mt-1 text-sm text-[#5C6B63]">
                 Perbarui nama pengguna, ubah kata sandi, atau kelola akun LUMORA Anda.
               </p>
             </div>
-            <AccountSettings user={user} onUserChange={(updated) => setUser(updated)} />
+            <AccountSettings
+              user={user}
+              onUserChange={(updated) => setUser(updated)}
+            />
           </div>
         ) : null}
       </div>

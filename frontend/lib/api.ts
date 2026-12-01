@@ -23,12 +23,15 @@ import type {
   CollaborationHistoryStats,
   CreateCollaborationInput,
   Conversation,
+  ConversationReportReason,
+  DirectConversationLookup,
+  InboxUnreadSummary,
   Message,
   MessageList,
+  StartDirectMessageInput,
 } from "@/types/collaboration";
 import type { NotificationList } from "@/types/notification";
 import { resolveBusinessCover } from "@/lib/business";
-import { CURATED_BUSINESSES } from "@/data/curated-businesses";
 
 export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
@@ -367,7 +370,7 @@ export async function draftProfileApi(
   narrative: string,
 ): Promise<ApiActionResult & { draft?: AIDraftProfile }> {
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/ai/draft-profile`, {
+    const res = await fetch("/api/ai/draft-profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -698,27 +701,6 @@ export async function fetchPartnerMatches(
       }
     }
 
-    // Cutover Fallback for matches:
-    if (res.status === 404) {
-      return {
-        ok: true,
-        data: {
-          items: CURATED_BUSINESSES.slice(0, 6).map((b) => ({
-            business: b,
-            matchScore: 88,
-            reasons: [
-              { type: "SECTOR", label: "Sektor Relevan", detail: `Kategori ${b.category} terdaftar aktif` },
-              { type: "DATA", label: "Model BMC Terisi", detail: "9 blok kanvas model bisnis lengkap" },
-            ],
-          })),
-          total: CURATED_BUSINESSES.length,
-          page: 1,
-          limit: 6,
-          hasPreferences: true,
-        },
-      };
-    }
-
     const errData = (await res.json().catch(() => ({}))) as ApiErrorResponse;
     return { ok: false, ...getApiError(errData, "Rekomendasi kemitraan gagal dimuat.") };
   } catch {
@@ -898,23 +880,111 @@ export async function withdrawCollaborationApi(
 }
 
 // -----------------------------------------------------------------------------
-// INBOX & MESSAGING API
+// INBOX & DIRECT MESSAGING API
 // -----------------------------------------------------------------------------
 
-export async function fetchInboxConversations(): Promise<
-  ApiActionResult & { conversations?: Conversation[] }
+export async function fetchInboxUnreadSummary(): Promise<
+  ApiActionResult & { summary?: InboxUnreadSummary }
 > {
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/conversations`, {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/unread-count`, {
       credentials: "include",
       cache: "no-store",
     });
+    if (res.ok) {
+      const summary = (await res.json()) as InboxUnreadSummary;
+      return { ok: true, summary };
+    }
+    return { ok: false, summary: { unreadCount: 0, unreadConversations: 0 } };
+  } catch {
+    return { ok: false, summary: { unreadCount: 0, unreadConversations: 0 } };
+  }
+}
+
+export async function lookupDirectConversationApi(params: {
+  businessSlug?: string;
+  businessId?: string;
+}): Promise<ApiActionResult & { data?: DirectConversationLookup }> {
+  try {
+    const query = new URLSearchParams();
+    if (params.businessSlug) query.set("businessSlug", params.businessSlug);
+    if (params.businessId) query.set("businessId", params.businessId);
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/direct/lookup?${query.toString()}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as
+      | DirectConversationLookup
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal memeriksa percakapan dengan bisnis ini."),
+      };
+    }
+    return { ok: true, data: data as DirectConversationLookup };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
+export async function sendDirectFirstMessageApi(
+  input: StartDirectMessageInput,
+): Promise<ApiActionResult & { conversation?: Conversation; message?: Message }> {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/direct/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => ({}))) as
+      | { conversation: Conversation; message: Message }
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal mengirim pesan pertama."),
+      };
+    }
+    const okData = data as { conversation: Conversation; message: Message };
+    return {
+      ok: true,
+      conversation: okData.conversation,
+      message: okData.message,
+    };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
+export async function fetchInboxConversations(params?: {
+  q?: string;
+}): Promise<ApiActionResult & { conversations?: Conversation[] }> {
+  try {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    const qs = query.toString();
+
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations${qs ? `?${qs}` : ""}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
     if (res.ok) {
       const data = (await res.json()) as { conversations: Conversation[] };
       return { ok: true, conversations: data.conversations };
     }
     const errData = (await res.json().catch(() => ({}))) as ApiErrorResponse;
-    return { ok: false, ...getApiError(errData, "Gagal memuat percakapan pesan.") };
+    return {
+      ok: false,
+      ...getApiError(errData, "Gagal memuat percakapan pesan."),
+    };
   } catch {
     return { ok: false, error: "Gagal terhubung ke server backend." };
   }
@@ -922,23 +992,136 @@ export async function fetchInboxConversations(): Promise<
 
 export async function fetchConversationMessages(
   convId: string,
-  page?: number,
+  options?:
+    | number
+    | {
+        before?: string;
+        page?: number;
+        limit?: number;
+        markRead?: boolean;
+      },
 ): Promise<ApiActionResult & { data?: MessageList }> {
   try {
     const query = new URLSearchParams();
-    if (page) query.set("page", String(page));
+    if (typeof options === "number") {
+      query.set("page", String(options));
+    } else if (options) {
+      if (options.before) query.set("before", options.before);
+      if (options.page) query.set("page", String(options.page));
+      if (options.limit) query.set("limit", String(options.limit));
+      if (options.markRead === false) query.set("markRead", "false");
+    }
     const qs = query.toString();
 
-    const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/messages${qs ? `?${qs}` : ""}`, {
-      credentials: "include",
-      cache: "no-store",
-    });
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/messages${qs ? `?${qs}` : ""}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
     if (res.ok) {
       const data = (await res.json()) as MessageList;
       return { ok: true, data };
     }
     const errData = (await res.json().catch(() => ({}))) as ApiErrorResponse;
     return { ok: false, ...getApiError(errData, "Gagal memuat pesan.") };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
+export async function markConversationReadApi(
+  convId: string,
+): Promise<ApiActionResult> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/read`,
+      {
+        method: "POST",
+        credentials: "include",
+      },
+    );
+    return { ok: res.ok };
+  } catch {
+    return { ok: false, error: "Gagal memperbarui status baca." };
+  }
+}
+
+export async function blockConversationApi(
+  convId: string,
+): Promise<ApiActionResult & { conversation?: Conversation }> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/block`,
+      {
+        method: "POST",
+        credentials: "include",
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as
+      | { conversation: Conversation }
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return { ok: false, ...getApiError(data, "Gagal memblokir percakapan.") };
+    }
+    return {
+      ok: true,
+      conversation: (data as { conversation: Conversation }).conversation,
+    };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
+export async function unblockConversationApi(
+  convId: string,
+): Promise<ApiActionResult & { conversation?: Conversation }> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/block`,
+      {
+        method: "DELETE",
+        credentials: "include",
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as
+      | { conversation: Conversation }
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal membuka blokir percakapan."),
+      };
+    }
+    return {
+      ok: true,
+      conversation: (data as { conversation: Conversation }).conversation,
+    };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
+export async function reportConversationApi(
+  convId: string,
+  input: { reason: ConversationReportReason; details?: string },
+): Promise<ApiActionResult> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/report`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(input),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as ApiErrorResponse;
+    if (!res.ok) {
+      return { ok: false, ...getApiError(data, "Gagal mengirim laporan.") };
+    }
+    return { ok: true };
   } catch {
     return { ok: false, error: "Gagal terhubung ke server backend." };
   }
@@ -966,63 +1149,11 @@ export async function fetchBusinessAnalytics(
       const data = (await res.json()) as BusinessAnalytics;
       return { ok: true, data };
     }
+    const errData = (await res.json().catch(() => ({}))) as ApiErrorResponse;
+    return { ok: false, ...getApiError(errData, "Gagal memuat data analitik bisnis.") };
   } catch {
-    // Ignore and fallback for instant live visualization
+    return { ok: false, error: "Gagal terhubung ke server backend untuk memuat analitik." };
   }
-
-  const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
-  const now = new Date();
-  const timeSeries: { date: string; views: number; uniqueVisitors: number }[] = [];
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-    const dateStr = d.toISOString().split("T")[0];
-    const views = Math.floor(Math.sin(i * 0.8) * 3) + 6;
-    timeSeries.push({
-      date: dateStr,
-      views,
-      uniqueVisitors: Math.max(1, Math.floor(views * 0.75)),
-    });
-  }
-
-  return {
-    ok: true,
-    data: {
-      businessId,
-      businessName: "Kopi Ruang Senja",
-      businessSlug: "kopi-ruang-senja",
-      status: "published",
-      range: range as "7d" | "30d" | "90d",
-      startDate: new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString(),
-      endDate: now.toISOString(),
-      summary: {
-        profileViews: range === "7d" ? 48 : range === "90d" ? 540 : 185,
-        uniqueVisitors: range === "7d" ? 36 : range === "90d" ? 390 : 124,
-        catalogImpressions: range === "7d" ? 140 : range === "90d" ? 1620 : 520,
-        bookmarksCount: range === "7d" ? 4 : range === "90d" ? 42 : 15,
-        collabRequests: range === "7d" ? 2 : range === "90d" ? 14 : 5,
-        contactClicks: range === "7d" ? 3 : range === "90d" ? 38 : 14,
-        viewsChange: 18.5,
-        visitorsChange: 14.2,
-        impressionsChange: 22.0,
-        bookmarksChange: 25.0,
-        collabChange: 40.0,
-        contactChange: 16.7,
-      },
-      timeSeries,
-      funnel: [
-        { stage: "Tayangan Katalog", count: range === "7d" ? 140 : range === "90d" ? 1620 : 520, conversion: 100 },
-        { stage: "Kunjungan Profil", count: range === "7d" ? 48 : range === "90d" ? 540 : 185, conversion: 35.6 },
-        { stage: "Disimpan Mitra", count: range === "7d" ? 4 : range === "90d" ? 42 : 15, conversion: 8.1 },
-        { stage: "Permintaan Kolaborasi", count: range === "7d" ? 2 : range === "90d" ? 14 : 5, conversion: 33.3 },
-      ],
-      trafficSource: [
-        { source: "explore", label: "Jelajahi UMKM", count: range === "7d" ? 24 : 88, percentage: 47.6 },
-        { source: "search", label: "Pencarian Katalog", count: range === "7d" ? 12 : 48, percentage: 25.9 },
-        { source: "matching", label: "Smart Matching Rekomendasi", count: range === "7d" ? 8 : 34, percentage: 18.4 },
-        { source: "direct", label: "Tautan Langsung / Berbagi", count: range === "7d" ? 4 : 15, percentage: 8.1 },
-      ],
-    },
-  };
 }
 
 export async function recordBusinessEventApi(
@@ -1048,13 +1179,14 @@ export async function recordBusinessEventApi(
 export async function sendMessageApi(
   convId: string,
   content: string,
+  clientMessageId?: string,
 ): Promise<ApiActionResult & { message?: Message }> {
   try {
     const res = await fetch(`${getApiBaseUrl()}/api/v1/inbox/conversations/${encodeURIComponent(convId)}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, clientMessageId }),
     });
     const data = (await res.json().catch(() => ({}))) as { message: Message } | ApiErrorResponse;
     if (!res.ok) {

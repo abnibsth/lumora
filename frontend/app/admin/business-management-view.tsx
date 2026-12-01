@@ -46,12 +46,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -677,27 +677,26 @@ export default function BusinessManagementView({
         </div>
       </section>
 
-      {/* 6. Profile Detail Drawer (Sheet) */}
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent
-          side="right"
-          className="w-full sm:max-w-xl md:max-w-2xl bg-[#fbfaf6] p-0 flex flex-col h-full border-l border-[#d8d8cf] overflow-hidden"
+      {/* 6. Profile Detail Modal (Centered Dialog) */}
+      <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <DialogContent
+          className="w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] bg-[#fbfaf6] p-0 flex flex-col gap-0 border border-[#d8d8cf] rounded-2xl overflow-hidden"
         >
-          {/* Drawer Header */}
-          <SheetHeader className="p-5 sm:p-6 border-b border-[#d8d8cf] bg-white">
+          {/* Modal Header */}
+          <DialogHeader className="p-5 sm:p-6 pr-12 border-b border-[#d8d8cf] bg-white shrink-0 text-left">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#123f32]/10 px-2 py-0.5 text-[10px] font-bold text-[#123f32]">
                   Informasi Profil Usaha
                 </span>
-                <SheetTitle className="text-xl font-bold text-[#123f32] mt-1.5">
+                <DialogTitle className="text-xl font-bold text-[#123f32] mt-1.5">
                   {detailLoading
                     ? "Memuat Profil..."
                     : detailBusiness?.name || "Detail Bisnis"}
-                </SheetTitle>
-                <SheetDescription className="text-xs text-[#526059]">
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#526059]">
                   {detailBusiness?.category} · {detailBusiness?.location || "-"}
-                </SheetDescription>
+                </DialogDescription>
               </div>
 
               {detailBusiness && (
@@ -711,10 +710,10 @@ export default function BusinessManagementView({
                 </Link>
               )}
             </div>
-          </SheetHeader>
+          </DialogHeader>
 
-          {/* Drawer Body Scrollable */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+          {/* Modal Body Scrollable */}
+          <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
             {detailLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-40 w-full rounded-2xl bg-[#e7efe9]" />
@@ -921,11 +920,14 @@ export default function BusinessManagementView({
             ) : null}
           </div>
 
-          {/* Drawer Footer Notice */}
-          <div className="p-4 border-t border-[#d8d8cf] bg-[#fbfaf6] text-[11px] text-[#71827a] flex items-center justify-between">
-            <span>
-              ℹ️ Aksi kurasi (approve/reject) menunggu rilis endpoint mutasi
-              backend.
+          {/* Modal Footer Notice */}
+          <div className="shrink-0 p-4 border-t border-[#d8d8cf] bg-[#fbfaf6] text-[11px] text-[#71827a] flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <Info className="size-3.5 shrink-0 text-[#123f32]" aria-hidden="true" />
+              <span>
+                Aksi kurasi (approve/reject) menunggu rilis endpoint mutasi
+                backend.
+              </span>
             </span>
             <button
               type="button"
@@ -935,8 +937,8 @@ export default function BusinessManagementView({
               Tutup
             </button>
           </div>
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

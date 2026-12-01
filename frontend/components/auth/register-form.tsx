@@ -11,7 +11,13 @@ import { RoleSelector } from "@/components/auth/role-selector";
 import { registerApi } from "@/lib/api";
 import { ROUTES } from "@/lib/constants";
 
-export function RegisterForm({ initialRole = "umkm" }: { initialRole?: "umkm" | "mitra" }) {
+export function RegisterForm({
+  initialRole = "umkm",
+  redirectTo = ROUTES.dashboard,
+}: {
+  initialRole?: "umkm" | "mitra";
+  redirectTo?: string;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryRole = searchParams.get("role");
@@ -82,7 +88,7 @@ export function RegisterForm({ initialRole = "umkm" }: { initialRole?: "umkm" | 
       }
     }
     setTimeout(() => {
-      router.push(ROUTES.dashboard);
+      router.push(redirectTo);
       router.refresh();
     }, 900);
   }

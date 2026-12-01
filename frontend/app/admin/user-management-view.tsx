@@ -31,12 +31,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 
 interface UserManagementViewProps {
@@ -452,25 +452,25 @@ export default function UserManagementView({
         </div>
       </section>
 
-      {/* 6. Drawer Detail Akun (Radix Sheet Sisi Kanan) */}
-      <Sheet open={Boolean(selectedUser)} onOpenChange={(open) => !open && setSelectedUser(null)}>
-        <SheetContent className="w-full sm:max-w-md overflow-y-auto bg-[#fbfaf6] border-l border-[#d8d8cf] p-6">
+      {/* 6. Modal Detail Akun (Centered Dialog) */}
+      <Dialog open={Boolean(selectedUser)} onOpenChange={(open) => !open && setSelectedUser(null)}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-lg max-h-[90vh] overflow-y-auto bg-[#fbfaf6] border border-[#d8d8cf] rounded-2xl p-6">
           {selectedUser ? (
             <div className="space-y-6">
-              <SheetHeader>
+              <DialogHeader className="text-left pr-8">
                 <div className="flex items-center gap-2">
                   <Badge className="border-none bg-[#123f32] text-white text-xs font-bold">
                     {selectedUser.role}
                   </Badge>
                   <span className="text-xs font-mono text-[#526059]">Sesi Terautentikasi</span>
                 </div>
-                <SheetTitle className="text-xl font-bold text-[#123f32] pt-2">
+                <DialogTitle className="text-xl font-bold text-[#123f32] pt-2">
                   {selectedUser.name}
-                </SheetTitle>
-                <SheetDescription className="text-xs text-[#526059]">
+                </DialogTitle>
+                <DialogDescription className="text-xs text-[#526059]">
                   Detail informasi profil pengguna yang aman ditampilkan dari sesi login aktif.
-                </SheetDescription>
-              </SheetHeader>
+                </DialogDescription>
+              </DialogHeader>
 
               {/* Specification Grid */}
               <div className="space-y-3 rounded-xl border border-[#d8d8cf] bg-white p-4 text-xs">
@@ -554,8 +554,8 @@ export default function UserManagementView({
               </div>
             </div>
           ) : null}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

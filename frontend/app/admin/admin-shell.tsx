@@ -132,10 +132,17 @@ export default function AdminShell({
   overview?: AdminOverview;
   initialTab?: number;
 }) {
-  const [active, setActive] = useState(initialTab);
+  const safeInitialTab =
+    Number.isInteger(initialTab) && initialTab >= 0 && initialTab < sections.length
+      ? initialTab
+      : 0;
+  const [active, setActive] = useState(safeInitialTab);
   const [tabFilter, setTabFilter] = useState<string | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
   const reduced = useReducedMotion();
   const router = useRouter();
+  const activeSection = sections[active] ?? sections[0];
+  const unverifiedCount = overview?.metrics.unverifiedPublishedBusinesses ?? 0;
 
 
   function navigateToTab(tab: number, filter?: string | null) {
@@ -242,7 +249,7 @@ export default function AdminShell({
                   <span className="text-[#526059]">CMS</span>
                   <span className="text-[#d8d8cf]">/</span>
                   <span className="font-semibold text-[#123f32]">
-                    {sections[active].title}
+                    {activeSection.title}
                   </span>
                   {active === 2 && tabFilter === "unverified" && (
                     <>
@@ -256,14 +263,71 @@ export default function AdminShell({
               </div>
 
               {/* Right actions */}
-              <div className="flex items-center gap-3">
+              <div className="relative flex items-center gap-3">
                 <button
                   type="button"
-                  aria-label="Notifikasi"
-                  className="flex size-9 items-center justify-center rounded-lg border border-[#d8d8cf] text-[#4a5550] hover:bg-[#e7efe9] hover:text-[#123f32]"
+                  aria-label="Ringkasan notifikasi operasional"
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                  className="relative flex size-9 items-center justify-center rounded-lg border border-[#d8d8cf] text-[#4a5550] hover:bg-[#e7efe9] hover:text-[#123f32] transition-colors cursor-pointer"
                 >
                   <Bell className="size-4" />
+                  {unverifiedCount > 0 ? (
+                    <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-amber-600 text-[10px] font-bold text-white">
+                      {unverifiedCount > 9 ? "9+" : unverifiedCount}
+                    </span>
+                  ) : null}
                 </button>
+                {notifOpen ? (
+                  <div
+                    role="region"
+                    aria-label="Notifikasi Operasional Admin"
+                    className="absolute right-0 top-12 z-40 w-80 rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-lg"
+                  >
+                    <div className="flex items-center justify-between border-b border-[#d8d8cf] pb-2.5">
+                      <p className="text-xs font-semibold text-[#123f32]">Status Operasional</p>
+                      <button
+                        type="button"
+                        onClick={() => setNotifOpen(false)}
+                        className="text-[11px] font-medium text-[#526059] hover:text-[#123f32]"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                    <div className="mt-3 space-y-2.5 text-xs">
+                      {unverifiedCount > 0 ? (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-amber-950">
+                          <p className="font-semibold">
+                            {unverifiedCount} profil terbit belum diverifikasi
+                          </p>
+                          <p className="mt-1 text-[11px] leading-relaxed text-amber-900">
+                            Tinjau profil bisnis yang sudah tampil publik di katalog LUMORA.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigateToTab(2, "unverified");
+                              setNotifOpen(false);
+                            }}
+                            className="mt-2 inline-flex items-center font-semibold text-[#123f32] underline"
+                          >
+                            Buka Manajemen UMKM →
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="rounded-xl bg-[#e7efe9]/70 p-3 text-[#123f32]">
+                          Seluruh profil bisnis terbit sudah terverifikasi.
+                        </p>
+                      )}
+                      {overview ? (
+                        <p className="text-[11px] text-[#526059]">
+                          Total aktif: <strong>{overview.metrics.totalUsers}</strong> pengguna ·{" "}
+                          <strong>{overview.metrics.publishedBusinesses}</strong> profil publik.
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
                 <Badge
                   variant="outline"
                   className="hidden border-[#123f32]/30 bg-[#e7efe9] font-medium text-[#123f32] sm:inline-flex"
@@ -311,10 +375,10 @@ export default function AdminShell({
                     <span>Modul Sedang Dirancang</span>
                   </div>
                   <h2 className="mt-3 text-2xl font-bold tracking-tight text-[#123f32] sm:text-3xl">
-                    {sections[active].title}
+                    {activeSection.title}
                   </h2>
                   <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#4a5550]">
-                    Modul <strong>{sections[active].title}</strong> belum memiliki kontrak API mutasi aktif. Overview dashboard tetap berstatus read-only sampai aturan produk dan audit mutasi ditetapkan.
+                    Modul <strong>{activeSection.title}</strong> belum memiliki kontrak API mutasi aktif. Overview dashboard tetap berstatus read-only sampai aturan produk dan audit mutasi ditetapkan.
                   </p>
                   <div className="mt-6 flex flex-wrap gap-3">
                     <button

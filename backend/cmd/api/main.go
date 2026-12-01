@@ -37,7 +37,10 @@ const (
 	authVerifyWindow   = time.Hour
 	authResendWindow   = time.Hour
 	authPasswordWindow = time.Hour
+	messageWindow      = time.Minute
 )
+
+const messageRateLimitMessage = "Terlalu banyak pesan dikirim dalam waktu singkat. Coba lagi sebentar lagi."
 
 // authRateLimitMessage is shared by every auth limiter so a client cannot tell
 // which bucket it exhausted. Only Retry-After differs between them.
@@ -175,6 +178,10 @@ func main() {
 	passwordAccountLimiter := middleware.NewRateLimiter(cfg.AuthPasswordLimit, authPasswordWindow, time.Now)
 	passwordGlobalLimiter := middleware.NewRateLimiter(cfg.AuthPasswordGlobalLimit, authPasswordWindow, time.Now)
 
+	// Anti-spam rate limiters for direct messaging & conversation writes.
+	messageAccountLimiter := middleware.NewRateLimiter(30, messageWindow, time.Now)
+	messageGlobalLimiter := middleware.NewRateLimiter(600, messageWindow, time.Now)
+
 	r := gin.New()
 	// Trust no proxy: gin's default (trust everyone) lets a client spoof its
 	// own address through X-Forwarded-For. Nothing here makes an auth decision
@@ -304,10 +311,29 @@ func main() {
 	v1.PATCH("/notifications/:id/read", middleware.RequireSession(), notifHandler.MarkRead)
 	v1.POST("/notifications/:id/read", middleware.RequireSession(), notifHandler.MarkRead)
 
-	// Inbox conversations & messages (unlocked when collaboration is accepted)
+	// Inbox & Direct Messaging (independent from collaboration approval)
+	v1.GET("/inbox/unread-count", middleware.RequireSession(), collabHandler.InboxUnreadSummary)
+	v1.GET("/inbox/direct/lookup", middleware.RequireSession(), collabHandler.LookupDirectConversation)
+	v1.POST("/inbox/direct/messages",
+		middleware.RequireSession(),
+		messageGlobalLimiter.MiddlewareFor(middleware.GlobalKey, "rate_limited", messageRateLimitMessage),
+		messageAccountLimiter.MiddlewareFor(middleware.UserKey, "rate_limited", messageRateLimitMessage),
+		collabHandler.SendDirectFirstMessage)
 	v1.GET("/inbox/conversations", middleware.RequireSession(), collabHandler.ListConversations)
 	v1.GET("/inbox/conversations/:id/messages", middleware.RequireSession(), collabHandler.GetMessages)
-	v1.POST("/inbox/conversations/:id/messages", middleware.RequireSession(), collabHandler.SendMessage)
+	v1.POST("/inbox/conversations/:id/read", middleware.RequireSession(), collabHandler.MarkConversationRead)
+	v1.POST("/inbox/conversations/:id/messages",
+		middleware.RequireSession(),
+		messageGlobalLimiter.MiddlewareFor(middleware.GlobalKey, "rate_limited", messageRateLimitMessage),
+		messageAccountLimiter.MiddlewareFor(middleware.UserKey, "rate_limited", messageRateLimitMessage),
+		collabHandler.SendMessage)
+	v1.POST("/inbox/conversations/:id/block", middleware.RequireSession(), collabHandler.BlockConversation)
+	v1.DELETE("/inbox/conversations/:id/block", middleware.RequireSession(), collabHandler.UnblockConversation)
+	v1.POST("/inbox/conversations/:id/report",
+		middleware.RequireSession(),
+		messageGlobalLimiter.MiddlewareFor(middleware.GlobalKey, "rate_limited", messageRateLimitMessage),
+		messageAccountLimiter.MiddlewareFor(middleware.UserKey, "rate_limited", messageRateLimitMessage),
+		collabHandler.ReportConversation)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

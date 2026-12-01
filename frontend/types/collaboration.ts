@@ -12,6 +12,15 @@ export type CollaborationStatus =
 
 export type CollaborationDirection = "partner_to_umkm" | "umkm_to_partner";
 
+export type MessageType = "text" | "collaboration_event" | "system";
+
+export type ConversationReportReason =
+  | "spam"
+  | "harassment"
+  | "fraud"
+  | "inappropriate"
+  | "other";
+
 export interface CollaborationRequest {
   id: string;
   senderUserId: string;
@@ -87,14 +96,28 @@ export interface CollaborationRequestList {
 }
 
 export interface CreateCollaborationInput {
-  receiverUserId: string;
+  receiverUserId?: string;
   businessId?: string;
   partnerProfileId?: string;
+  conversationId?: string;
   direction: CollaborationDirection;
   collaborationType: string;
   title: string;
   message: string;
   proposalDetail?: string;
+}
+
+export interface CollaborationCard {
+  id: string;
+  title: string;
+  collaborationType: string;
+  collaborationTypeLabel: string;
+  status: CollaborationStatus;
+  direction: CollaborationDirection | string;
+  senderUserId: string;
+  receiverUserId: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Message {
@@ -103,24 +126,69 @@ export interface Message {
   senderId: string;
   senderName: string;
   content: string;
+  messageType?: MessageType;
+  collaborationRequestId?: string;
+  collaboration?: CollaborationCard;
+  clientMessageId?: string;
   readAt?: string;
   createdAt: string;
 }
 
 export interface Conversation {
   id: string;
-  collaborationRequestId: string;
-  requestTitle: string;
-  collaborationType: string;
-  collaborationTypeLabel: string;
+  collaborationRequestId?: string;
+  requestTitle?: string;
+  collaborationType?: string;
+  collaborationTypeLabel?: string;
+  businessId?: string;
+  businessName?: string;
+  businessSlug?: string;
+  businessCategory?: string;
+  businessLocation?: string;
+  businessLogo?: string;
+  businessCoverImage?: string;
+  partnerCompanyName?: string;
+  partnerType?: string;
   otherParticipantId: string;
   otherParticipantName: string;
   otherParticipantRole: "umkm" | "mitra";
   otherParticipantAvatar?: string;
+  blockedByUserId?: string;
+  blockedAt?: string;
+  latestCollaboration?: CollaborationCard;
   lastMessage?: Message;
   unreadCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DirectTargetBusiness {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  location: string;
+  logo?: string;
+  coverImage?: string;
+  ownerName: string;
+  ownerRole: string;
+}
+
+export interface DirectConversationLookup {
+  business: DirectTargetBusiness;
+  conversation?: Conversation | null;
+}
+
+export interface StartDirectMessageInput {
+  businessId?: string;
+  businessSlug?: string;
+  content: string;
+  clientMessageId?: string;
+}
+
+export interface InboxUnreadSummary {
+  unreadCount: number;
+  unreadConversations: number;
 }
 
 export interface MessageList {
@@ -128,5 +196,7 @@ export interface MessageList {
   total: number;
   page: number;
   limit: number;
+  hasMore?: boolean;
+  oldestCursor?: string;
+  conversation?: Conversation;
 }
-

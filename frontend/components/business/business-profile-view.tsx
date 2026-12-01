@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   MapPin,
   Calendar,
@@ -12,6 +13,9 @@ import {
   Handshake,
   Target,
   ShieldCheck,
+  MessageSquare,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 import type { Business, OwnedBusiness } from "@/types/business";
 import type { User } from "@/types/user";
@@ -22,7 +26,11 @@ import { BusinessBmcCanvas } from "@/components/business/business-bmc-canvas";
 import { CollaborationModal } from "@/components/collaboration/collaboration-modal";
 import { buttonStyles } from "@/components/ui/button";
 import { formatSeekingLabel } from "@/lib/business";
-import { getMeApi, recordBusinessEventApi } from "@/lib/api";
+import {
+  getMeApi,
+  lookupDirectConversationApi,
+  recordBusinessEventApi,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface BusinessProfileViewProps {
@@ -48,14 +56,83 @@ export function BusinessProfileView({
   isUnsaved = false,
   actionSlot,
 }: BusinessProfileViewProps) {
+  const router = useRouter();
   const profile = presentProfile(business);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [collabModalOpen, setCollabModalOpen] = useState(false);
+  const [messagePending, setMessagePending] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const resumedActionRef = useRef(false);
+
+  const handleOpenDirectMessage = useCallback(async () => {
+    if (isModal || isUnsaved) return;
+    setActionNotice(null);
+    if (business.id) {
+      void recordBusinessEventApi(business.id, { eventType: "contact_click" });
+    }
+    if (!currentUser) {
+      const nextTarget = `/business/${business.slug}?action=message`;
+      router.push(`/login?next=${encodeURIComponent(nextTarget)}`);
+      return;
+    }
+    if (currentUser.role !== "mitra") {
+      setActionNotice(
+        "Fitur Kirim Pesan ke profil UMKM hanya tersedia untuk akun Mitra Bisnis.",
+      );
+      return;
+    }
+
+    setMessagePending(true);
+    const lookup = await lookupDirectConversationApi({
+      businessSlug: business.slug,
+    });
+    setMessagePending(false);
+
+    if (!lookup.ok || !lookup.data) {
+      setActionNotice(
+        lookup.error || "Gagal membuka percakapan dengan bisnis ini.",
+      );
+      return;
+    }
+
+    if (lookup.data.conversation?.id) {
+      router.push(
+        `/dashboard?view=inbox&conversation=${encodeURIComponent(lookup.data.conversation.id)}`,
+      );
+    } else {
+      router.push(
+        `/dashboard?view=inbox&businessSlug=${encodeURIComponent(business.slug)}`,
+      );
+    }
+  }, [business.id, business.slug, currentUser, isModal, isUnsaved, router]);
+
+  const handleOpenCollaborate = useCallback(() => {
+    if (isModal || isUnsaved) return;
+    setActionNotice(null);
+    if (business.id) {
+      void recordBusinessEventApi(business.id, { eventType: "contact_click" });
+    }
+    if (!currentUser) {
+      const nextTarget = `/business/${business.slug}?action=collaborate`;
+      router.push(`/login?next=${encodeURIComponent(nextTarget)}`);
+      return;
+    }
+    if (currentUser.role !== "mitra") {
+      setActionNotice(
+        "Pengajuan kolaborasi ke profil UMKM hanya tersedia untuk akun Mitra Bisnis.",
+      );
+      return;
+    }
+    setCollabModalOpen(true);
+  }, [business.id, business.slug, currentUser, isModal, isUnsaved, router]);
 
   useEffect(() => {
     let active = true;
     getMeApi().then((u) => {
-      if (active && u) setCurrentUser(u);
+      if (!active) return;
+      setCurrentUser(u);
+      setAuthResolved(true);
     });
 
     if (!isModal && !isUnsaved && business.id) {
@@ -73,6 +150,34 @@ export function BusinessProfileView({
       active = false;
     };
   }, [business.id, isModal, isUnsaved]);
+
+  // Resume intended action (?action=message or ?action=collaborate) after auth
+  useEffect(() => {
+    if (isModal || isUnsaved || !authResolved || resumedActionRef.current) return;
+    if (typeof window === "undefined") return;
+
+    const url = new URL(window.location.href);
+    const intendedAction = url.searchParams.get("action");
+    if (intendedAction !== "message" && intendedAction !== "collaborate") return;
+
+    resumedActionRef.current = true;
+    url.searchParams.delete("action");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+
+    if (!currentUser) return;
+    if (currentUser.role !== "mitra") {
+      setActionNotice(
+        "Akun Anda saat ini bukan Mitra Bisnis. Masuk dengan akun Mitra untuk mengirim pesan atau mengajukan kolaborasi ke UMKM ini.",
+      );
+      return;
+    }
+
+    if (intendedAction === "collaborate") {
+      setCollabModalOpen(true);
+    } else if (intendedAction === "message") {
+      void handleOpenDirectMessage();
+    }
+  }, [authResolved, currentUser, handleOpenDirectMessage, isModal, isUnsaved]);
 
   // Dynamic sections check for anchor navigation
   const navSections = useMemo(
@@ -313,58 +418,101 @@ export function BusinessProfileView({
                 </div>
               </div>
 
-              {/* Actions Area */}
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center md:flex-col md:items-end shrink-0 pt-2 md:pt-0 border-t border-line/50 md:border-t-0">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
-                  {actionSlot && (
-                    <div className="w-full sm:w-auto">
-                      {actionSlot}
-                    </div>
-                  )}
+              {/* Actions Area: Simpan Profil + Kirim Pesan (Secondary) + Ajukan Kolaborasi (Primary) */}
+              {!isModal ? (
+                <div className="flex flex-col gap-2.5 md:items-end shrink-0 pt-3 md:pt-0 border-t border-line/50 md:border-t-0">
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                    {actionSlot ? (
+                      <div className="w-full sm:w-auto">{actionSlot}</div>
+                    ) : null}
 
-                  {/* Contact Owner CTA: Active, unlocked, directly opens collaboration & communication */}
-                  {currentUser ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (business.id) {
-                          recordBusinessEventApi(business.id, { eventType: "contact_click" });
-                        }
-                        setCollabModalOpen(true);
-                      }}
-                      className={buttonStyles({
-                        variant: "primary",
-                        className:
-                          "w-full sm:w-auto bg-forest text-white hover:bg-deep-forest flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl font-semibold shadow-2xs transition-colors cursor-pointer",
-                      })}
+                    {/* Secondary Action: Kirim Pesan (Direct Messaging) */}
+                    {currentUser ? (
+                      <button
+                        type="button"
+                        disabled={messagePending}
+                        onClick={() => void handleOpenDirectMessage()}
+                        className={buttonStyles({
+                          variant: "secondary",
+                          className:
+                            "w-full sm:w-auto min-h-11 rounded-lg border border-[#CFD6CE] bg-white px-4 text-sm font-medium text-[#172720] hover:bg-[#EDF4EE] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60",
+                        })}
+                      >
+                        {messagePending ? (
+                          <Loader2 className="size-4 animate-spin text-[#123C30]" aria-hidden="true" />
+                        ) : (
+                          <MessageSquare className="size-4 text-[#123C30]" aria-hidden="true" />
+                        )}
+                        <span>{messagePending ? "Membuka..." : "Kirim Pesan"}</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/business/${business.slug}?action=message`)}`}
+                        onClick={() => {
+                          if (business.id) {
+                            void recordBusinessEventApi(business.id, { eventType: "contact_click" });
+                          }
+                        }}
+                        className={buttonStyles({
+                          variant: "secondary",
+                          className:
+                            "w-full sm:w-auto min-h-11 rounded-lg border border-[#CFD6CE] bg-white px-4 text-sm font-medium text-[#172720] hover:bg-[#EDF4EE] flex items-center justify-center gap-2 transition-colors",
+                        })}
+                      >
+                        <MessageSquare className="size-4 text-[#123C30]" aria-hidden="true" />
+                        <span>Kirim Pesan</span>
+                      </Link>
+                    )}
+
+                    {/* Primary Action: Ajukan Kolaborasi (Formal Proposal) */}
+                    {currentUser ? (
+                      <button
+                        type="button"
+                        onClick={handleOpenCollaborate}
+                        className={buttonStyles({
+                          variant: "primary",
+                          className:
+                            "w-full sm:w-auto min-h-11 rounded-lg bg-[#123C30] px-4 text-sm font-semibold text-white hover:bg-[#0D2E25] flex items-center justify-center gap-2 transition-colors cursor-pointer",
+                        })}
+                      >
+                        <Handshake className="size-4 text-[#AEDB70]" aria-hidden="true" />
+                        <span>Ajukan Kolaborasi</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/login?next=${encodeURIComponent(`/business/${business.slug}?action=collaborate`)}`}
+                        onClick={() => {
+                          if (business.id) {
+                            void recordBusinessEventApi(business.id, { eventType: "contact_click" });
+                          }
+                        }}
+                        className={buttonStyles({
+                          variant: "primary",
+                          className:
+                            "w-full sm:w-auto min-h-11 rounded-lg bg-[#123C30] px-4 text-sm font-semibold text-white hover:bg-[#0D2E25] flex items-center justify-center gap-2 transition-colors",
+                        })}
+                      >
+                        <Handshake className="size-4 text-[#AEDB70]" aria-hidden="true" />
+                        <span>Ajukan Kolaborasi</span>
+                      </Link>
+                    )}
+                  </div>
+
+                  {actionNotice ? (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 max-w-md text-left"
                     >
-                      <Handshake className="size-4 text-lime" />
-                      <span>Hubungi Pemilik</span>
-                    </button>
+                      <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                      <span>{actionNotice}</span>
+                    </div>
                   ) : (
-                    <Link
-                      href={`/login?next=/business/${business.slug}`}
-                      onClick={() => {
-                        if (business.id) {
-                          recordBusinessEventApi(business.id, { eventType: "contact_click" });
-                        }
-                      }}
-                      className={buttonStyles({
-                        variant: "primary",
-                        className:
-                          "w-full sm:w-auto bg-forest text-white hover:bg-deep-forest flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl font-semibold shadow-2xs transition-colors",
-                      })}
-                    >
-                      <Handshake className="size-4 text-lime" />
-                      <span>Hubungi Pemilik</span>
-                    </Link>
+                    <p className="text-xs text-[#5C6B63] text-left md:text-right max-w-sm leading-normal">
+                      Mulai diskusi langsung lewat pesan atau ajukan proposal kemitraan resmi.
+                    </p>
                   )}
                 </div>
-
-                <p className="text-[11px] text-muted text-left md:text-right max-w-xs leading-normal">
-                  Kirim pesan resmi dan inisiasi kemitraan langsung dengan pemilik usaha.
-                </p>
-              </div>
+              ) : null}
             </div>
           </div>
         </div>
@@ -735,35 +883,61 @@ export function BusinessProfileView({
                   </div>
                 )}
 
-                {/* Collaboration Proposal Action Button */}
-                <div className="pt-2">
-                  {currentUser ? (
-                    <button
-                      type="button"
-                      onClick={() => setCollabModalOpen(true)}
-                      className={buttonStyles({
-                        variant: "primary",
-                        size: "lg",
-                        className: "gap-2 shadow-2xs font-semibold",
-                      })}
-                    >
-                      <Handshake className="size-4" />
-                      <span>Ajukan Kolaborasi Kemitraan</span>
-                    </button>
-                  ) : (
-                    <Link
-                      href={`/login?next=/business/${business.slug}`}
-                      className={buttonStyles({
-                        variant: "primary",
-                        size: "lg",
-                        className: "gap-2 shadow-2xs font-semibold",
-                      })}
-                    >
-                      <Handshake className="size-4" />
-                      <span>Masuk untuk Ajukan Kolaborasi</span>
-                    </Link>
-                  )}
-                </div>
+                {/* Collaboration & Direct Message Action Buttons */}
+                {!isModal ? (
+                  <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                    {currentUser ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleOpenCollaborate}
+                          className={buttonStyles({
+                            variant: "primary",
+                            className: "h-10 rounded-lg bg-[#123C30] px-4 text-sm font-semibold text-white hover:bg-[#0D2E25] gap-2",
+                          })}
+                        >
+                          <Handshake className="size-4 text-[#AEDB70]" aria-hidden="true" />
+                          <span>Ajukan Kolaborasi</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={messagePending}
+                          onClick={() => void handleOpenDirectMessage()}
+                          className={buttonStyles({
+                            variant: "secondary",
+                            className: "h-10 rounded-lg border border-[#CFD6CE] bg-white px-4 text-sm font-medium text-[#172720] hover:bg-[#EDF4EE] gap-2",
+                          })}
+                        >
+                          <MessageSquare className="size-4 text-[#123C30]" aria-hidden="true" />
+                          <span>{messagePending ? "Membuka..." : "Kirim Pesan"}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Link
+                          href={`/login?next=${encodeURIComponent(`/business/${business.slug}?action=collaborate`)}`}
+                          className={buttonStyles({
+                            variant: "primary",
+                            className: "h-10 rounded-lg bg-[#123C30] px-4 text-sm font-semibold text-white hover:bg-[#0D2E25] gap-2",
+                          })}
+                        >
+                          <Handshake className="size-4 text-[#AEDB70]" aria-hidden="true" />
+                          <span>Ajukan Kolaborasi</span>
+                        </Link>
+                        <Link
+                          href={`/login?next=${encodeURIComponent(`/business/${business.slug}?action=message`)}`}
+                          className={buttonStyles({
+                            variant: "secondary",
+                            className: "h-10 rounded-lg border border-[#CFD6CE] bg-white px-4 text-sm font-medium text-[#172720] hover:bg-[#EDF4EE] gap-2",
+                          })}
+                        >
+                          <MessageSquare className="size-4 text-[#123C30]" aria-hidden="true" />
+                          <span>Kirim Pesan</span>
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </div>
           </section>

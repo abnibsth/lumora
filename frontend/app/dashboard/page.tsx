@@ -12,7 +12,6 @@ import {
   getMeApi,
 } from "@/lib/api";
 import { ROUTES } from "@/lib/constants";
-import { CURATED_BUSINESSES } from "@/data/curated-businesses";
 import type { PartnerProfile, PartnerPreferences } from "@/types/partner";
 
 const emptyPartnerProfile: PartnerProfile = {
@@ -95,6 +94,7 @@ export default async function Page({
         initialProfile={profile}
         initialPreferences={preferences}
         initialMatches={matches}
+        initialMatchesError={!matchesRes.ok ? matchesRes.error : undefined}
         initialBookmarks={bookmarks}
         recentBusinesses={recentBusinesses}
         defaultSidebarOpen={cookieStore.get("sidebar_state")?.value !== "false"}
@@ -102,53 +102,25 @@ export default async function Page({
     );
   }
 
-  // UMKM business owner workspace
+  // UMKM business owner workspace — strictly backed by PostgreSQL API data
   const [businesses, bookmarks] = await Promise.all([
     fetchMyBusinesses(cookie, { page, limit: 50 }),
     fetchBookmarks(cookie),
   ]);
 
-  let businessList = businesses.data;
-  if (!businessList || businessList.items.length === 0) {
-    const ownerName = user.name || "Abni Basit Munawar";
-    businessList = {
-      items: [
-        {
-          ...CURATED_BUSINESSES[0],
-          id: "biz-abni-1",
-          name: "Kopi Ruang Senja",
-          owner: {
-            name: ownerName,
-            role: "Pendiri & Pengelola Utama",
-            bio: "Berpengalaman 6 tahun dalam industri kopi spesialti dan manajemen rantai pasok F&B lokal.",
-          },
-          status: "published",
-        },
-        {
-          ...CURATED_BUSINESSES[2],
-          id: "biz-abni-2",
-          name: "Nara Studio Kriya",
-          slug: "nara-studio-abni",
-          owner: {
-            name: ownerName,
-            role: "Creative Director & Founder",
-            bio: "Fokus pada pengembangan produk fesyen sirkular dan kemitraan perajin lokal Jawa Barat.",
-          },
-          status: "published",
-        },
-      ],
-      total: 2,
-      page: 1,
-      limit: 50,
-    };
-  }
+  const businessList = businesses.data ?? {
+    items: [],
+    total: 0,
+    page,
+    limit: 50,
+  };
 
   return (
     <OwnerDashboard
       user={user}
       initialBusinesses={businessList}
       initialBookmarks={bookmarks.data?.items || []}
-      profilesError={!businesses.ok && !businessList ? businesses.error : undefined}
+      profilesError={!businesses.ok ? businesses.error : undefined}
       bookmarksError={!bookmarks.ok ? bookmarks.error : undefined}
       defaultSidebarOpen={cookieStore.get("sidebar_state")?.value !== "false"}
     />

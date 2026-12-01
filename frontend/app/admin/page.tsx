@@ -11,7 +11,8 @@ export default async function AdminPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const parsedTab = searchParams?.tab ? parseInt(searchParams.tab, 10) : 0;
-  const initialTab = isNaN(parsedTab) ? 0 : parsedTab;
+  const initialTab =
+    Number.isInteger(parsedTab) && parsedTab >= 0 && parsedTab <= 8 ? parsedTab : 0;
 
   const cookie = (await cookies()).toString();
   const user = await getMeApi(cookie);

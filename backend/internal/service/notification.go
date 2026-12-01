@@ -81,7 +81,13 @@ func (s *NotificationService) List(ctx context.Context, userID, filterType strin
 		FROM notifications n
 		LEFT JOIN users u ON u.id = n.actor_user_id
 		LEFT JOIN partner_profiles p ON p.user_id = n.actor_user_id
-		LEFT JOIN businesses b ON b.owner_user_id = n.actor_user_id AND b.status = 'published'
+		LEFT JOIN LATERAL (
+			SELECT b.logo
+			FROM businesses b
+			WHERE b.owner_user_id = n.actor_user_id AND b.status = 'published'
+			ORDER BY b.created_at DESC
+			LIMIT 1
+		) b ON true
 		WHERE n.recipient_user_id = $1`
 
 	countQuery := `SELECT count(*) FROM notifications n WHERE n.recipient_user_id = $1`

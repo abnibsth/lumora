@@ -23,6 +23,10 @@ import {
   Check,
   Layers,
   Copy,
+  HelpCircle,
+  ClipboardList,
+  Lightbulb,
+  ArrowUpRight,
 } from "lucide-react";
 import { BMC_LABELS } from "@/lib/dashboard";
 import type { BmcEntry } from "@/types/business";
@@ -436,11 +440,25 @@ export function NineBlockCanvas({
 
                     {/* Card Footer */}
                     <div className={styles.canvasCardFooter}>
-                      <span className="font-medium">
-                        {isFilled ? "✓ Terisi" : "Belum diisi"}
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        {isFilled ? (
+                          <>
+                            <Check className="size-3 shrink-0 text-forest" aria-hidden="true" />
+                            <span>Terisi</span>
+                          </>
+                        ) : (
+                          "Belum diisi"
+                        )}
                       </span>
-                      <span>
-                        {isFilled ? `${charCount} kar.` : "Buka editor ↗"}
+                      <span className="inline-flex items-center gap-0.5">
+                        {isFilled ? (
+                          `${charCount} kar.`
+                        ) : (
+                          <>
+                            <span>Buka editor</span>
+                            <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
+                          </>
+                        )}
                       </span>
                     </div>
                   </div>
@@ -533,8 +551,9 @@ export function NineBlockCanvas({
                   <div className={styles.guideHelpColumn}>
                     {/* Guiding Questions */}
                     <div className={styles.guideQuestionBox}>
-                      <p className="text-xs font-bold text-forest uppercase tracking-wider mb-1.5">
-                        ❓ Pertanyaan Pemantik
+                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-forest uppercase tracking-wider mb-1.5">
+                        <HelpCircle className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                        <span>Pertanyaan Pemantik</span>
                       </p>
                       <ul className="list-disc pl-4 space-y-1 text-xs leading-5 text-forest/90">
                         {def.guidingQuestions.map((q, idx) => (
@@ -577,9 +596,12 @@ export function NineBlockCanvas({
                     </div>
 
                     {/* Pro Tip */}
-                    <div className="rounded border-l-2 border-lime bg-surface p-2 text-xs text-muted">
-                      <span className="font-semibold text-forest">💡 Tips: </span>
-                      {def.tips}
+                    <div className="flex items-start gap-1.5 rounded border-l-2 border-lime bg-surface p-2 text-xs text-muted">
+                      <Lightbulb className="size-3.5 shrink-0 text-accent mt-0.5" aria-hidden="true" />
+                      <p className="leading-relaxed">
+                        <span className="font-semibold text-forest">Tips: </span>
+                        {def.tips}
+                      </p>
                     </div>
                   </div>
 
@@ -847,7 +869,7 @@ export function NineBlockCanvas({
         </div>
       </section>
 
-      {/* SIDE PANEL / DRAWER EDITOR FOR MODE CANVAS */}
+      {/* CENTERED MODAL EDITOR FOR MODE CANVAS */}
       <Dialog.Root
         open={Boolean(activeDrawerDef)}
         onOpenChange={(open) => {
@@ -984,8 +1006,11 @@ export function NineBlockCanvas({
                       className="w-full rounded-lg border border-line-strong bg-white p-3.5 text-sm leading-relaxed text-ink focus:border-forest focus:outline-none focus:ring-1 focus:ring-forest transition-colors min-h-[190px] resize-y"
                     />
 
-                    <p className="text-[11px] text-muted leading-relaxed">
-                      💡 Tuliskan poin-poin utama secara ringkas. Kamu juga dapat memanfaatkan panel bantuan di bawah untuk melihat contoh nyata dan pertanyaan pemantik.
+                    <p className="flex items-start gap-1.5 text-[11px] text-muted leading-relaxed">
+                      <Lightbulb className="size-3.5 shrink-0 text-accent mt-0.5" aria-hidden="true" />
+                      <span>
+                        Tuliskan poin-poin utama secara ringkas. Kamu juga dapat memanfaatkan panel bantuan di bawah untuk melihat contoh nyata dan pertanyaan pemantik.
+                      </span>
                     </p>
                   </div>
 
@@ -1004,7 +1029,8 @@ export function NineBlockCanvas({
                             : ""
                         }`}
                       >
-                        ❓ Pertanyaan Panduan
+                        <HelpCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Pertanyaan Panduan</span>
                       </button>
                       <button
                         type="button"
@@ -1017,7 +1043,8 @@ export function NineBlockCanvas({
                             : ""
                         }`}
                       >
-                        📋 Contoh Nyata
+                        <ClipboardList className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Contoh Nyata</span>
                       </button>
                       <button
                         type="button"
@@ -1030,7 +1057,8 @@ export function NineBlockCanvas({
                             : ""
                         }`}
                       >
-                        💡 Tips Menulis
+                        <Lightbulb className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>Tips Menulis</span>
                       </button>
                     </div>
 

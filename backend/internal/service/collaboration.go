@@ -40,6 +40,25 @@ func (s *CollaborationService) CreateRequest(ctx context.Context, sender domain.
 
 	var businessID, partnerProfileID *string
 
+	// If created from an existing conversation, resolve authoritative business_id server-side
+	if in.ConversationID != "" && in.BusinessID == "" {
+		var convBizID *string
+		err := s.db.QueryRow(ctx, `
+			SELECT c.business_id::text
+			FROM conversations c
+			JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1::uuid
+			WHERE c.id = $2::uuid`, sender.ID, in.ConversationID).Scan(&convBizID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.CollaborationRequest{}, &domain.ValidationError{Message: "Percakapan tidak ditemukan."}
+		}
+		if err != nil {
+			return domain.CollaborationRequest{}, fmt.Errorf("resolve conversation business: %w", err)
+		}
+		if convBizID != nil && *convBizID != "" {
+			in.BusinessID = *convBizID
+		}
+	}
+
 	// Enforce directional integrity & auto-resolve target participants
 	if in.Direction == domain.CollabDirectionPartnerToUMKM {
 		if sender.Role != domain.RoleMitra {
@@ -191,6 +210,20 @@ func (s *CollaborationService) CreateRequest(ctx context.Context, sender domain.
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
 
+	// Link to an existing partner-business conversation (if one exists) and append
+	// a live collaboration event card inside the thread.
+	partnerUID := sender.ID
+	umkmUID := in.ReceiverUserID
+	if sender.Role == domain.RoleUMKM {
+		partnerUID = in.ReceiverUserID
+		umkmUID = sender.ID
+	}
+	if _, err := linkCollaborationToConversationTx(
+		ctx, tx, reqID, sender.ID, partnerUID, umkmUID, businessID, in.ConversationID, in.Title, false,
+	); err != nil {
+		return domain.CollaborationRequest{}, fmt.Errorf("link collaboration conversation: %w", err)
+	}
+
 	// Trigger Notification to Receiver
 	if s.notifSvc != nil {
 		_ = s.notifSvc.Create(ctx, tx, in.ReceiverUserID, &sender.ID,
@@ -243,7 +276,7 @@ func (s *CollaborationService) listRequests(ctx context.Context, userID string, 
 		       COALESCE(r.partner_profile_id::text, ''), COALESCE(p.company_name, ''),
 		       COALESCE(p.partner_type, ''), COALESCE(p.logo, ''), COALESCE(p.location, ''),
 		       r.direction, r.collaboration_type, r.title, r.message, r.proposal_detail,
-		       r.status, COALESCE(c.id::text, ''), r.responded_at, r.expires_at,
+		       r.status, COALESCE(r.conversation_id::text, c.id::text, ''), r.responded_at, r.expires_at,
 		       r.created_at, r.updated_at
 		FROM collaboration_requests r
 		JOIN users us ON us.id = r.sender_user_id
@@ -366,7 +399,7 @@ func (s *CollaborationService) GetRequestByID(ctx context.Context, userID, reque
 		       COALESCE(r.partner_profile_id::text, ''), COALESCE(p.company_name, ''),
 		       COALESCE(p.partner_type, ''), COALESCE(p.logo, ''), COALESCE(p.location, ''),
 		       r.direction, r.collaboration_type, r.title, r.message, r.proposal_detail,
-		       r.status, COALESCE(c.id::text, ''), r.responded_at, r.expires_at,
+		       r.status, COALESCE(r.conversation_id::text, c.id::text, ''), r.responded_at, r.expires_at,
 		       r.created_at, r.updated_at
 		FROM collaboration_requests r
 		JOIN users us ON us.id = r.sender_user_id
@@ -417,12 +450,13 @@ func (s *CollaborationService) AcceptRequest(ctx context.Context, userID, reques
 	}
 	defer tx.Rollback(ctx)
 
-	var senderID, receiverID, status, title string
+	var senderID, receiverID, senderRole, status, title string
+	var bizID, existingConvID *string
 	err = tx.QueryRow(ctx, `
-		SELECT sender_user_id, receiver_user_id, status, title
+		SELECT sender_user_id::text, receiver_user_id::text, sender_role, business_id::text, conversation_id::text, status, title
 		FROM collaboration_requests
 		WHERE id = $1
-		FOR UPDATE`, requestID).Scan(&senderID, &receiverID, &status, &title)
+		FOR UPDATE`, requestID).Scan(&senderID, &receiverID, &senderRole, &bizID, &existingConvID, &status, &title)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.CollaborationRequest{}, domain.ErrNotFound
 	}
@@ -456,44 +490,39 @@ func (s *CollaborationService) AcceptRequest(ctx context.Context, userID, reques
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
 
-	// TRANSACTIONAL INBOX CONVERSATION PROVISIONING
-	var convID string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO conversations (collaboration_request_id, created_at, updated_at)
-		VALUES ($1, now(), now())
-		ON CONFLICT (collaboration_request_id) DO UPDATE SET updated_at = now()
-		RETURNING id`, requestID).Scan(&convID)
-	if err != nil {
-		return domain.CollaborationRequest{}, fmt.Errorf("create conversation: %w", err)
+	// Link to existing (partner, business) conversation or create one cleanly without duplicates
+	partnerUID := senderID
+	umkmUID := receiverID
+	if senderRole == domain.RoleUMKM {
+		partnerUID = receiverID
+		umkmUID = senderID
 	}
-
-	// Add participants (sender and receiver)
-	_, err = tx.Exec(ctx, `
-		INSERT INTO conversation_participants (conversation_id, user_id)
-		VALUES ($1, $2), ($1, $3)
-		ON CONFLICT DO NOTHING`, convID, senderID, receiverID)
-	if err != nil {
-		return domain.CollaborationRequest{}, fmt.Errorf("add participants: %w", err)
+	explicitConv := ""
+	if existingConvID != nil {
+		explicitConv = *existingConvID
 	}
-
-	// System initial greeting message
-	_, err = tx.Exec(ctx, `
-		INSERT INTO messages (conversation_id, sender_id, content)
-		VALUES ($1, $2, 'Permintaan kolaborasi telah disetujui. Jalur komunikasi resmi kini telah dibuka.')`,
-		convID, userID)
+	convID, err := linkCollaborationToConversationTx(
+		ctx, tx, requestID, userID, partnerUID, umkmUID, bizID, explicitConv, title, true,
+	)
 	if err != nil {
-		return domain.CollaborationRequest{}, fmt.Errorf("initial message: %w", err)
+		return domain.CollaborationRequest{}, fmt.Errorf("link accepted conversation: %w", err)
 	}
 
 	// Trigger Notification to Sender
 	if s.notifSvc != nil {
 		var receiverName string
 		_ = tx.QueryRow(ctx, "SELECT name FROM users WHERE id = $1", userID).Scan(&receiverName)
+		targetType := domain.NotifTargetCollab
+		targetID := requestID
+		if convID != "" {
+			targetType = domain.NotifTargetConversation
+			targetID = convID
+		}
 		_ = s.notifSvc.Create(ctx, tx, senderID, &userID,
 			domain.NotifTypeCollabAccepted,
 			"Pengajuan Kolaborasi Diterima",
-			fmt.Sprintf("Pengajuan kolaborasi \"%s\" telah disetujui oleh %s. Ruang percakapan Inbox kini telah dibuka.", title, receiverName),
-			domain.NotifTargetConversation, convID)
+			fmt.Sprintf("Pengajuan kolaborasi \"%s\" telah disetujui oleh %s.", title, receiverName),
+			targetType, targetID)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -546,6 +575,10 @@ func (s *CollaborationService) RejectRequest(ctx context.Context, userID, reques
 	if err != nil {
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
+
+	_, _ = tx.Exec(ctx, `
+		UPDATE conversations SET updated_at = now()
+		WHERE id = (SELECT conversation_id FROM collaboration_requests WHERE id = $1)`, requestID)
 
 	// Trigger Notification to Sender
 	if s.notifSvc != nil {
@@ -609,6 +642,10 @@ func (s *CollaborationService) WithdrawRequest(ctx context.Context, userID, requ
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
 
+	_, _ = tx.Exec(ctx, `
+		UPDATE conversations SET updated_at = now()
+		WHERE id = (SELECT conversation_id FROM collaboration_requests WHERE id = $1)`, requestID)
+
 	if err := tx.Commit(ctx); err != nil {
 		return domain.CollaborationRequest{}, fmt.Errorf("commit tx: %w", err)
 	}
@@ -662,6 +699,10 @@ func (s *CollaborationService) StartPartnership(ctx context.Context, userID, req
 	if err != nil {
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
+
+	_, _ = tx.Exec(ctx, `
+		UPDATE conversations SET updated_at = now()
+		WHERE id = (SELECT conversation_id FROM collaboration_requests WHERE id = $1)`, requestID)
 
 	// Notify other party
 	otherID := senderID
@@ -732,6 +773,10 @@ func (s *CollaborationService) CompletePartnership(ctx context.Context, userID, 
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
 
+	_, _ = tx.Exec(ctx, `
+		UPDATE conversations SET updated_at = now()
+		WHERE id = (SELECT conversation_id FROM collaboration_requests WHERE id = $1)`, requestID)
+
 	otherID := senderID
 	if userID == senderID {
 		otherID = receiverID
@@ -800,6 +845,10 @@ func (s *CollaborationService) CancelPartnership(ctx context.Context, userID, re
 		return domain.CollaborationRequest{}, fmt.Errorf("insert event: %w", err)
 	}
 
+	_, _ = tx.Exec(ctx, `
+		UPDATE conversations SET updated_at = now()
+		WHERE id = (SELECT conversation_id FROM collaboration_requests WHERE id = $1)`, requestID)
+
 	otherID := senderID
 	if userID == senderID {
 		otherID = receiverID
@@ -846,7 +895,7 @@ func (s *CollaborationService) ListHistory(ctx context.Context, userID, status, 
 		       COALESCE(r.partner_profile_id::text, ''), COALESCE(p.company_name, ''),
 		       COALESCE(p.partner_type, ''), COALESCE(p.logo, ''), COALESCE(p.location, ''),
 		       r.direction, r.collaboration_type, r.title, r.message, r.proposal_detail,
-		       r.status, COALESCE(c.id::text, ''), r.responded_at, r.expires_at,
+		       r.status, COALESCE(r.conversation_id::text, c.id::text, ''), r.responded_at, r.expires_at,
 		       r.created_at, r.updated_at
 		FROM collaboration_requests r
 		JOIN users us ON us.id = r.sender_user_id
@@ -1017,214 +1066,5 @@ func (s *CollaborationService) GetHistoryDetail(ctx context.Context, userID, req
 	return domain.CollaborationHistoryDetail{
 		Request: req,
 		Events:  events,
-	}, nil
-}
-
-// -----------------------------------------------------------------------------
-// 7. INBOX & MESSAGING
-// -----------------------------------------------------------------------------
-
-func (s *CollaborationService) ListConversations(ctx context.Context, userID string) ([]domain.Conversation, error) {
-	query := `
-		SELECT c.id, c.collaboration_request_id, r.title, r.collaboration_type,
-		       u_other.id, u_other.name, u_other.role,
-		       COALESCE(p.logo, b.logo, ''),
-		       c.created_at, c.updated_at,
-		       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender_id != $1 AND m.read_at IS NULL) AS unread_count,
-		       m_last.id, m_last.sender_id, u_sender.name, m_last.content, m_last.read_at, m_last.created_at
-		FROM conversations c
-		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1
-		JOIN collaboration_requests r ON r.id = c.collaboration_request_id
-		JOIN conversation_participants cp_other ON cp_other.conversation_id = c.id AND cp_other.user_id != $1
-		JOIN users u_other ON u_other.id = cp_other.user_id
-		LEFT JOIN partner_profiles p ON p.user_id = u_other.id
-		LEFT JOIN businesses b ON b.owner_user_id = u_other.id AND b.status = 'published'
-		LEFT JOIN LATERAL (
-			SELECT m.id, m.sender_id, m.content, m.read_at, m.created_at
-			FROM messages m
-			WHERE m.conversation_id = c.id
-			ORDER BY m.created_at DESC
-			LIMIT 1
-		) m_last ON true
-		LEFT JOIN users u_sender ON u_sender.id = m_last.sender_id
-		WHERE r.status IN ('accepted', 'in_progress', 'completed')
-		ORDER BY c.updated_at DESC
-	`
-
-	rows, err := s.db.Query(ctx, query, userID)
-	if err != nil {
-		return nil, fmt.Errorf("query conversations: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]domain.Conversation, 0)
-	for rows.Next() {
-		var conv domain.Conversation
-		var lastID, lastSenderID, lastSenderName, lastContent *string
-		var lastReadAt, lastCreatedAt *time.Time
-
-		err := rows.Scan(
-			&conv.ID, &conv.CollaborationRequestID, &conv.RequestTitle, &conv.CollaborationType,
-			&conv.OtherParticipantID, &conv.OtherParticipantName, &conv.OtherParticipantRole,
-			&conv.OtherParticipantAvatar, &conv.CreatedAt, &conv.UpdatedAt, &conv.UnreadCount,
-			&lastID, &lastSenderID, &lastSenderName, &lastContent, &lastReadAt, &lastCreatedAt,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("scan conversation: %w", err)
-		}
-
-		if meta, ok := domain.MasterTaxonomyRegistry[conv.CollaborationType]; ok {
-			conv.CollaborationTypeLabel = meta.PartnerSeek
-		} else {
-			conv.CollaborationTypeLabel = conv.CollaborationType
-		}
-
-		if lastID != nil && lastContent != nil {
-			conv.LastMessage = &domain.Message{
-				ID:             *lastID,
-				ConversationID: conv.ID,
-				SenderID:       *lastSenderID,
-				SenderName:     *lastSenderName,
-				Content:        *lastContent,
-				ReadAt:         lastReadAt,
-				CreatedAt:      *lastCreatedAt,
-			}
-		}
-
-		items = append(items, conv)
-	}
-
-	return items, nil
-}
-
-func (s *CollaborationService) GetMessages(ctx context.Context, userID, conversationID string, page, limit int) (domain.MessageList, error) {
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 {
-		limit = 50
-	}
-	if limit > 100 {
-		limit = 100
-	}
-
-	// Verify user is a participant
-	var isParticipant bool
-	err := s.db.QueryRow(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM conversation_participants
-			WHERE conversation_id = $1 AND user_id = $2
-		)`, conversationID, userID).Scan(&isParticipant)
-	if err != nil {
-		return domain.MessageList{}, fmt.Errorf("check participant: %w", err)
-	}
-	if !isParticipant {
-		return domain.MessageList{}, domain.ErrNotFound
-	}
-
-	// Mark unread messages from other user as read
-	_, _ = s.db.Exec(ctx, `
-		UPDATE messages
-		SET read_at = now()
-		WHERE conversation_id = $1 AND sender_id != $2 AND read_at IS NULL`, conversationID, userID)
-
-	var total int64
-	err = s.db.QueryRow(ctx, "SELECT count(*) FROM messages WHERE conversation_id = $1", conversationID).Scan(&total)
-	if err != nil {
-		return domain.MessageList{}, fmt.Errorf("count messages: %w", err)
-	}
-
-	offset := (page - 1) * limit
-	rows, err := s.db.Query(ctx, `
-		SELECT m.id, m.conversation_id, m.sender_id, u.name, m.content, m.read_at, m.created_at
-		FROM messages m
-		JOIN users u ON u.id = m.sender_id
-		WHERE m.conversation_id = $1
-		ORDER BY m.created_at ASC
-		LIMIT $2 OFFSET $3`, conversationID, limit, offset)
-	if err != nil {
-		return domain.MessageList{}, fmt.Errorf("query messages: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]domain.Message, 0)
-	for rows.Next() {
-		var m domain.Message
-		err := rows.Scan(&m.ID, &m.ConversationID, &m.SenderID, &m.SenderName, &m.Content, &m.ReadAt, &m.CreatedAt)
-		if err != nil {
-			return domain.MessageList{}, fmt.Errorf("scan message: %w", err)
-		}
-		items = append(items, m)
-	}
-
-	return domain.MessageList{
-		Items: items,
-		Total: total,
-		Page:  page,
-		Limit: limit,
-	}, nil
-}
-
-func (s *CollaborationService) SendMessage(ctx context.Context, sender domain.User, conversationID string, in domain.SendMessageInput) (domain.Message, error) {
-	if err := in.Validate(); err != nil {
-		return domain.Message{}, err
-	}
-
-	// Verify conversation exists and request is accepted/in_progress/completed
-	var collabStatus, reqID string
-	err := s.db.QueryRow(ctx, `
-		SELECT r.status, r.id
-		FROM conversations c
-		JOIN collaboration_requests r ON r.id = c.collaboration_request_id
-		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1
-		WHERE c.id = $2`, sender.ID, conversationID).Scan(&collabStatus, &reqID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Message{}, domain.ErrNotFound
-	}
-	if err != nil {
-		return domain.Message{}, fmt.Errorf("verify conversation: %w", err)
-	}
-
-	if collabStatus != domain.CollabStatusAccepted && collabStatus != domain.CollabStatusInProgress && collabStatus != domain.CollabStatusCompleted {
-		return domain.Message{}, &domain.ValidationError{Message: "Percakapan belum aktif karena pengajuan kolaborasi belum disetujui."}
-	}
-
-	var msgID string
-	var createdAt time.Time
-	err = s.db.QueryRow(ctx, `
-		INSERT INTO messages (conversation_id, sender_id, content)
-		VALUES ($1, $2, $3)
-		RETURNING id, created_at`, conversationID, sender.ID, in.Content).Scan(&msgID, &createdAt)
-	if err != nil {
-		return domain.Message{}, fmt.Errorf("insert message: %w", err)
-	}
-
-	// Update conversation updated_at
-	_, _ = s.db.Exec(ctx, "UPDATE conversations SET updated_at = now() WHERE id = $1", conversationID)
-
-	// Trigger Notification to other participant
-	if s.notifSvc != nil {
-		var recipientID string
-		_ = s.db.QueryRow(ctx, "SELECT user_id FROM conversation_participants WHERE conversation_id = $1 AND user_id != $2 LIMIT 1", conversationID, sender.ID).Scan(&recipientID)
-		if recipientID != "" {
-			snippet := in.Content
-			if len(snippet) > 80 {
-				snippet = snippet[:80] + "..."
-			}
-			_ = s.notifSvc.Create(ctx, nil, recipientID, &sender.ID,
-				domain.NotifTypeNewMessage,
-				fmt.Sprintf("Pesan Baru dari %s", sender.Name),
-				snippet,
-				domain.NotifTargetConversation, conversationID)
-		}
-	}
-
-	return domain.Message{
-		ID:             msgID,
-		ConversationID: conversationID,
-		SenderID:       sender.ID,
-		SenderName:     sender.Name,
-		Content:        in.Content,
-		CreatedAt:      createdAt,
 	}, nil
 }

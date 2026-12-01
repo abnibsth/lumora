@@ -197,7 +197,11 @@ export function LoginForm({
       <div className="pt-2 text-center text-xs sm:text-sm text-muted">
         Belum memiliki akun di LUMORA?{" "}
         <Link
-          href={ROUTES.register}
+          href={
+            redirectTo && redirectTo !== ROUTES.dashboard
+              ? `${ROUTES.register}?next=${encodeURIComponent(redirectTo)}`
+              : ROUTES.register
+          }
           className="font-semibold text-forest hover:text-forest-deep underline transition-colors"
         >
           Daftar sekarang
