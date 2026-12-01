@@ -916,10 +916,20 @@ export async function lookupDirectConversationApi(params: {
         cache: "no-store",
       },
     );
-    const data = (await res.json().catch(() => ({}))) as
-      | DirectConversationLookup
-      | ApiErrorResponse;
+    const isJson = res.headers.get("content-type")?.includes("application/json");
+    const data = isJson
+      ? ((await res.json().catch(() => ({}))) as
+          | DirectConversationLookup
+          | ApiErrorResponse)
+      : ({} as ApiErrorResponse);
     if (!res.ok) {
+      if (!isJson && res.status === 404) {
+        return {
+          ok: false,
+          error:
+            "Endpoint pesan langsung belum aktif di server backend. Jalankan ulang build & migrasi backend (docker compose up -d --build).",
+        };
+      }
       return {
         ok: false,
         ...getApiError(data, "Gagal memeriksa percakapan dengan bisnis ini."),
@@ -941,10 +951,20 @@ export async function sendDirectFirstMessageApi(
       credentials: "include",
       body: JSON.stringify(input),
     });
-    const data = (await res.json().catch(() => ({}))) as
-      | { conversation: Conversation; message: Message }
-      | ApiErrorResponse;
+    const isJson = res.headers.get("content-type")?.includes("application/json");
+    const data = isJson
+      ? ((await res.json().catch(() => ({}))) as
+          | { conversation: Conversation; message: Message }
+          | ApiErrorResponse)
+      : ({} as ApiErrorResponse);
     if (!res.ok) {
+      if (!isJson && res.status === 404) {
+        return {
+          ok: false,
+          error:
+            "Endpoint pesan langsung belum aktif di server backend. Jalankan ulang build & migrasi backend (docker compose up -d --build).",
+        };
+      }
       return {
         ok: false,
         ...getApiError(data, "Gagal mengirim pesan pertama."),

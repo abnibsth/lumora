@@ -8,11 +8,12 @@ const business: OwnedBusiness = { id: "1", slug: "kopi", name: "Kopi", category:
 const props = { businesses: [business], total: 1, page: 1, busy: false, onPageChange: () => {}, onRetry: () => {}, onCreate: () => {}, onEdit: () => {}, onPublish: () => {}, onArchive: () => {}, onPreview: () => {}, emailVerified: true };
 
 describe("dashboard list preview", () => {
-  it("does not repeat the create CTA and uses secondary publish styling", () => {
+  it("does not repeat the create CTA and exposes compact edit plus overflow actions", () => {
     const html = renderToStaticMarkup(createElement(BusinessList, { ...props, preview: true }));
     expect(html).not.toContain("Tambah profil");
     expect(html).not.toContain("Buat profil");
-    expect(html).toContain("Terbitkan");
+    expect(html).toContain("Edit Profil");
+    expect(html).toContain('aria-label="Aksi lainnya untuk Kopi"');
     expect(html).not.toContain("bg-forest px-4 text-white");
   });
   it("gives mounted preview and full lists distinct accessible heading IDs", () => {

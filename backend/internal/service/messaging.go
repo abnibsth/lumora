@@ -48,7 +48,7 @@ func resolveBusinessOwner(ctx context.Context, db CollabDB, businessID, business
 		       COALESCE(b.logo, ''), COALESCE(b.cover_image, ''),
 		       b.owner_name, b.owner_role, b.owner_user_id::text
 		FROM businesses b
-		WHERE `+whereClause+` AND b.status = 'published'`, arg).Scan(
+		WHERE ` + whereClause + ` AND b.status = 'published'`, arg).Scan(
 		&target.ID, &target.Slug, &target.Name, &target.Category, &target.Location,
 		&target.Logo, &target.CoverImage, &target.OwnerName, &target.OwnerRole, &ownerUserID,
 	)
@@ -96,8 +96,8 @@ func (s *CollaborationService) LookupDirectConversation(ctx context.Context, sen
 	err = s.db.QueryRow(ctx, `
 		SELECT c.id::text
 		FROM conversations c
-		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1
-		WHERE c.partner_user_id = $1 AND c.business_id = $2::uuid
+		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = $1::uuid
+		WHERE c.partner_user_id = $1::uuid AND c.business_id = $2::uuid
 		LIMIT 1`, sender.ID, target.ID).Scan(&existingConvID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return domain.DirectConversationLookup{}, fmt.Errorf("lookup direct conversation: %w", err)
@@ -421,7 +421,7 @@ func (s *CollaborationService) getConversationByID(ctx context.Context, userID, 
 	if !isValidUUID(convID) {
 		return domain.Conversation{}, domain.ErrNotFound
 	}
-	row := s.db.QueryRow(ctx, conversationSelectBase+` WHERE c.id = $2::uuid`, userID, convID)
+	row := s.db.QueryRow(ctx, conversationSelectBase + ` WHERE c.id = $2::uuid`, userID, convID)
 	conv, err := scanConversationRow(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Conversation{}, domain.ErrNotFound

@@ -549,12 +549,16 @@ func seedCollaborationsAndInbox(ctx context.Context, tx pgx.Tx, userIDs, busines
 
 	var conv1ID string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO conversations (collaboration_request_id, created_at, updated_at)
-		VALUES ($1::uuid, $2, $3)
-		RETURNING id::text`, req1ID, t1Accepted, now.Add(-6 * time.Hour)).Scan(&conv1ID)
+		INSERT INTO conversations (collaboration_request_id, business_id, partner_user_id, umkm_user_id, created_at, updated_at)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6)
+		RETURNING id::text`, req1ID, kopiBiz, mitraMain, umkmMain, t1Accepted, now.Add(-6 * time.Hour)).Scan(&conv1ID)
 	if err != nil {
 		logging.Fatal("insert seed conversation 1 failed", "err", err)
 	}
+
+	_, _ = tx.Exec(ctx, `
+		UPDATE collaboration_requests SET conversation_id = $1::uuid WHERE id = $2::uuid`,
+		conv1ID, req1ID)
 
 	_, _ = tx.Exec(ctx, `
 		INSERT INTO conversation_participants (conversation_id, user_id)

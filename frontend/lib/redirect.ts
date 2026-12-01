@@ -1,5 +1,13 @@
 import { ROUTES } from "@/lib/constants";
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 /**
  * Validates an internal redirect target to prevent open-redirect vulnerabilities.
  * Only allows same-origin relative paths starting with a single "/".
@@ -13,7 +21,7 @@ export function getRedirectTarget(next: string | string[] | undefined): string {
     !trimmed.startsWith("/") ||
     trimmed.startsWith("//") ||
     trimmed.startsWith("/\\") ||
-    /[\u0000-\u001F\u007F]/.test(trimmed)
+    hasControlChar(trimmed)
   ) {
     return ROUTES.dashboard;
   }

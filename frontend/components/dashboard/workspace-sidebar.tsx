@@ -145,7 +145,6 @@ export function WorkspaceSidebar({
                     return (
                       <SidebarMenuItem key={item.label}>
                         <SidebarMenuButton
-                          tooltip={collapsed ? item.label : undefined}
                           className={`${styles.menuButton} h-9 gap-2.5 px-2.5 text-[13.5px] ${
                             collapsed ? "justify-center" : ""
                           } ${
@@ -188,7 +187,6 @@ export function WorkspaceSidebar({
         <SidebarFooter className="border-t border-white/10 p-2.5 pb-6 sm:pb-2.5">
           <SidebarMenuButton
             asChild
-            tooltip={collapsed ? "Lihat website" : undefined}
             className={`${styles.menuButton} h-9 gap-2.5 px-2.5 text-white/70 hover:text-white ${
               collapsed ? "justify-center" : ""
             }`}

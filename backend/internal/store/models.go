@@ -85,6 +85,7 @@ type CollaborationRequest struct {
 	ExpiresAt         pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	ConversationID    pgtype.UUID
 }
 
 type CollaborationRequestEvent struct {
@@ -102,6 +103,11 @@ type Conversation struct {
 	CollaborationRequestID pgtype.UUID
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
+	BusinessID             pgtype.UUID
+	PartnerUserID          pgtype.UUID
+	UmkmUserID             pgtype.UUID
+	BlockedByUserID        pgtype.UUID
+	BlockedAt              pgtype.Timestamptz
 }
 
 type ConversationParticipant struct {
@@ -109,6 +115,17 @@ type ConversationParticipant struct {
 	ConversationID pgtype.UUID
 	UserID         pgtype.UUID
 	JoinedAt       pgtype.Timestamptz
+	LastReadAt     pgtype.Timestamptz
+}
+
+type ConversationReport struct {
+	ID             pgtype.UUID
+	ConversationID pgtype.UUID
+	ReporterUserID pgtype.UUID
+	Reason         string
+	Details        string
+	Status         string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type EmailVerificationToken struct {
@@ -139,12 +156,15 @@ type HomepageContentState struct {
 }
 
 type Message struct {
-	ID             pgtype.UUID
-	ConversationID pgtype.UUID
-	SenderID       pgtype.UUID
-	Content        string
-	ReadAt         pgtype.Timestamptz
-	CreatedAt      pgtype.Timestamptz
+	ID                     pgtype.UUID
+	ConversationID         pgtype.UUID
+	SenderID               pgtype.UUID
+	Content                string
+	ReadAt                 pgtype.Timestamptz
+	CreatedAt              pgtype.Timestamptz
+	MessageType            string
+	CollaborationRequestID pgtype.UUID
+	ClientMessageID        *string
 }
 
 type Notification struct {

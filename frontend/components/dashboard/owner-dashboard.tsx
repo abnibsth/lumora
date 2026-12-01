@@ -41,6 +41,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const [prevSearchKey, setPrevSearchKey] = useState(searchKey);
   const [viewState, setViewState] = useState<WorkspaceView>(() => resolveView(searchView));
   const [selectedId, setSelectedId] = useState(() => initialBusinesses.items.find((item) => item.id === search.get("business"))?.id || initialBusinesses.items[0]?.id || "");
+  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(() => search.get("conversation") || undefined);
   if (searchKey !== prevSearchKey) {
     setPrevSearchKey(searchKey);
     setViewState(resolveView(searchView));
@@ -69,7 +70,6 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [validationErrors, setValidationErrors] = useState<ProfileError[]>([]);
   const [editorFocusField, setEditorFocusField] = useState<{ id: string; nonce: number } | null>(null);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(() => search.get("conversation") || undefined);
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const handleOpenConversation = (convId?: string) => {

@@ -22,7 +22,7 @@ describe("workspace sidebar", () => {
   });
   it("keeps the complete logo and menu groups when expanded", () => {
     const html = render(true);
-    expect(html).toContain("logo-nav.png");
+    expect(html).toContain("logo-light.png");
     expect(html).toContain(">Menu utama<");
     expect(html).toContain(">Pengembangan bisnis<");
     expect(html).toContain(">Dashboard<");

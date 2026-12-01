@@ -236,7 +236,7 @@ describe("PartnerOverview", () => {
         items: [],
         loading: false,
         error: "Server tidak merespons.",
-        savedSlugs: new Set(),
+        savedSlugs: new Set<string>(),
         pendingSlug: null,
         onNavigate: noop,
         onToggleBookmark: noopAsync,
