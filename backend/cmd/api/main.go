@@ -279,6 +279,10 @@ func main() {
 
 	admin := v1.Group("/admin", middleware.RequireSession(), middleware.RequireAdmin())
 	admin.GET("/overview", adminHandler.Overview)
+	admin.GET("/businesses", adminHandler.ListBusinesses)
+	admin.GET("/businesses/:id", adminHandler.BusinessDetail)
+	admin.PATCH("/businesses/:id/verify", adminHandler.SetBusinessVerified)
+	admin.GET("/users", adminHandler.ListUsers)
 
 	partner := v1.Group("/partner", middleware.RequireSession(), middleware.RequirePartner())
 	partner.GET("/profile", partnerHandler.GetProfile)
