@@ -1427,3 +1427,389 @@ export async function markAllNotificationsReadApi(): Promise<ApiActionResult> {
     return { ok: false, error: "Gagal memperbarui semua notifikasi." };
   }
 }
+
+// -----------------------------------------------------------------------------
+// ADMIN DIRECTORY & VERIFICATION API
+// -----------------------------------------------------------------------------
+
+export interface AdminBusinessItem {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  location: string;
+  description: string;
+  story: string;
+  coverImage?: string;
+  logo?: string;
+  foundedYear: number;
+  seeking: string[];
+  seekingObjective?: string;
+  ownerName: string;
+  ownerRole: string;
+  ownerEmail: string;
+  status: "draft" | "published" | "archived";
+  verified: boolean;
+  milestoneCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminBusinessList {
+  items: AdminBusinessItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AdminBusinessDetail {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  location: string;
+  description: string;
+  story: string;
+  coverImage?: string;
+  logo?: string;
+  foundedYear: number;
+  seeking: string[];
+  seekingObjective?: string;
+  ownerName: string;
+  ownerRole: string;
+  ownerBio: string;
+  ownerEmail: string;
+  status: "draft" | "published" | "archived";
+  verified: boolean;
+  milestones: Array<{ year: number; title: string; description: string }>;
+  bmc: Array<{ label: string; value: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminBusinessQueryParams {
+  q?: string;
+  category?: string;
+  status?: "all" | "active" | "published" | "draft" | "archived";
+  verified?: "all" | "verified" | "unverified";
+  seeking?: string;
+  storyFilter?: "all" | "with_story" | "with_milestones";
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminUserItem {
+  id: string;
+  name: string;
+  email: string;
+  role: "umkm" | "mitra" | "admin";
+  emailVerified: boolean;
+  businessCount: number;
+  hasPartnerProfile: boolean;
+  createdAt: string;
+}
+
+export interface AdminUserList {
+  items: AdminUserItem[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AdminUserQueryParams {
+  q?: string;
+  role?: "all" | "umkm" | "mitra" | "admin";
+  verified?: "all" | "verified" | "unverified";
+  page?: number;
+  limit?: number;
+}
+
+export async function fetchAdminBusinesses(
+  params?: AdminBusinessQueryParams,
+): Promise<ApiActionResult & { data?: AdminBusinessList; fallback?: boolean }> {
+  try {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.category && params.category !== "Semua") {
+      query.set("category", params.category);
+    }
+    if (params?.status) query.set("status", params.status);
+    if (params?.verified && params.verified !== "all") {
+      query.set("verified", params.verified);
+    }
+    if (params?.seeking && params.seeking !== "all") {
+      query.set("seeking", params.seeking);
+    }
+    if (params?.storyFilter && params.storyFilter !== "all") {
+      query.set("storyFilter", params.storyFilter);
+    }
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
+    const qs = query.toString();
+
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/admin/businesses${qs ? `?${qs}` : ""}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
+
+    // Graceful fallback if the running backend binary has not yet been rebuilt
+    // with the new /api/v1/admin/businesses endpoint (returns 404).
+    if (res.status === 404) {
+      const page = Math.max(1, params?.page ?? 1);
+      const limit = Math.max(1, params?.limit ?? 10);
+
+      if (params?.status === "draft" || params?.status === "archived") {
+        return {
+          ok: true,
+          fallback: true,
+          data: { items: [], total: 0, page, limit },
+        };
+      }
+
+      const pub = await fetchBusinesses({
+        q: params?.q?.trim() || undefined,
+        category:
+          params?.category && params.category !== "Semua"
+            ? params.category
+            : undefined,
+        page: 1,
+        limit: 50,
+      });
+
+      const mapped: AdminBusinessItem[] = pub.items.map((b) => ({
+        id: b.id,
+        slug: b.slug,
+        name: b.name,
+        category: b.category,
+        location: b.location,
+        description: b.description,
+        story: b.story,
+        coverImage: b.coverImage,
+        logo: b.logo,
+        foundedYear: b.foundedYear,
+        seeking: b.seeking ?? [],
+        seekingObjective: b.seekingObjective,
+        ownerName: b.owner?.name || "",
+        ownerRole: b.owner?.role || "",
+        ownerEmail: "",
+        status: "published",
+        verified: Boolean(b.verified),
+        milestoneCount: Array.isArray(b.milestones) ? b.milestones.length : 0,
+        createdAt: "",
+        updatedAt: "",
+      }));
+
+      const filtered = mapped.filter((item) => {
+        if (params?.verified === "verified" && !item.verified) return false;
+        if (params?.verified === "unverified" && item.verified) return false;
+
+        if (params?.seeking && params.seeking !== "all") {
+          const clean = item.seeking.map((s) => s.trim()).filter(Boolean);
+          if (params.seeking === "has_seeking") {
+            if (clean.length === 0) return false;
+          } else if (
+            !clean.some(
+              (s) => s.toLowerCase() === params.seeking!.toLowerCase(),
+            )
+          ) {
+            return false;
+          }
+        }
+
+        if (params?.storyFilter === "with_story") {
+          if (!item.story?.trim()) return false;
+        } else if (params?.storyFilter === "with_milestones") {
+          if (item.milestoneCount === 0) return false;
+        }
+
+        return true;
+      });
+
+      const start = (page - 1) * limit;
+      return {
+        ok: true,
+        fallback: true,
+        data: {
+          items: filtered.slice(start, start + limit),
+          total: filtered.length,
+          page,
+          limit,
+        },
+      };
+    }
+
+    const data = (await res.json().catch(() => ({}))) as
+      | AdminBusinessList
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal memuat daftar profil bisnis."),
+      };
+    }
+    return { ok: true, data: data as AdminBusinessList };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server." };
+  }
+}
+
+export async function fetchAdminBusinessDetail(
+  id: string,
+  fallbackSlug?: string,
+): Promise<ApiActionResult & { data?: AdminBusinessDetail }> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/admin/businesses/${encodeURIComponent(id)}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
+
+    if (res.status === 404 && fallbackSlug) {
+      const biz = await fetchBusinessBySlug(fallbackSlug);
+      if (biz) {
+        return {
+          ok: true,
+          data: {
+            id: biz.id,
+            slug: biz.slug,
+            name: biz.name,
+            category: biz.category,
+            location: biz.location,
+            description: biz.description,
+            story: biz.story,
+            coverImage: biz.coverImage,
+            logo: biz.logo,
+            foundedYear: biz.foundedYear,
+            seeking: biz.seeking ?? [],
+            seekingObjective: biz.seekingObjective,
+            ownerName: biz.owner?.name || "",
+            ownerRole: biz.owner?.role || "",
+            ownerBio: biz.owner?.bio || "",
+            ownerEmail: "",
+            status: "published",
+            verified: Boolean(biz.verified),
+            milestones: (biz.milestones ?? []).map((m) => ({
+              year: m.year,
+              title: m.title,
+              description: m.description ?? "",
+            })),
+            bmc: biz.bmc ?? [],
+            createdAt: "",
+            updatedAt: "",
+          },
+        };
+      }
+    }
+
+    const data = (await res.json().catch(() => ({}))) as
+      | AdminBusinessDetail
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal memuat detail profil bisnis."),
+      };
+    }
+    return { ok: true, data: data as AdminBusinessDetail };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server." };
+  }
+}
+
+export async function setAdminBusinessVerified(
+  id: string,
+  verified: boolean,
+): Promise<
+  ApiActionResult & {
+    data?: { id: string; status: string; verified: boolean; updatedAt: string };
+  }
+> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/admin/businesses/${encodeURIComponent(id)}/verify`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ verified }),
+      },
+    );
+    if (res.status === 404) {
+      return {
+        ok: false,
+        code: "backend_rebuild_required",
+        error:
+          "Endpoint verifikasi belum aktif di backend. Jalankan 'docker compose up -d --build api' di folder backend lalu coba lagi.",
+      };
+    }
+    const data = (await res.json().catch(() => ({}))) as
+      | { id: string; status: string; verified: boolean; updatedAt: string }
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal memperbarui status verifikasi."),
+      };
+    }
+    return {
+      ok: true,
+      data: data as {
+        id: string;
+        status: string;
+        verified: boolean;
+        updatedAt: string;
+      },
+    };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server." };
+  }
+}
+
+export async function fetchAdminUsers(
+  params?: AdminUserQueryParams,
+): Promise<ApiActionResult & { data?: AdminUserList }> {
+  try {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.role && params.role !== "all") query.set("role", params.role);
+    if (params?.verified && params.verified !== "all") {
+      query.set("verified", params.verified);
+    }
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
+    const qs = query.toString();
+
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/admin/users${qs ? `?${qs}` : ""}`,
+      {
+        credentials: "include",
+        cache: "no-store",
+      },
+    );
+    if (res.status === 404) {
+      return {
+        ok: false,
+        code: "backend_rebuild_required",
+        error:
+          "Layanan direktori pengguna belum aktif di backend. Jalankan ulang/rebuild backend untuk mengaktifkannya.",
+      };
+    }
+    const data = (await res.json().catch(() => ({}))) as
+      | AdminUserList
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return {
+        ok: false,
+        ...getApiError(data, "Gagal memuat direktori pengguna."),
+      };
+    }
+    return { ok: true, data: data as AdminUserList };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server." };
+  }
+}

@@ -65,12 +65,16 @@ function SharedSidebar<TView extends string>({
   navLabel,
   groups,
   onNavigate,
+  footerLinkLabel = "Lihat website",
+  footerLinkNewTab = false,
 }: {
   activeView: TView;
   homeView: TView;
   navLabel: string;
   groups: SharedNavGroup<TView>[];
   onNavigate: (view: TView) => void;
+  footerLinkLabel?: string;
+  footerLinkNewTab?: boolean;
 }) {
   const { isMobile, state, setOpenMobile } = useSidebar();
   const collapsed = !isMobile && state === "collapsed";
@@ -216,9 +220,14 @@ function SharedSidebar<TView extends string>({
               collapsed ? "justify-center" : ""
             }`}
           >
-            <Link href="/" aria-label="Lihat website">
+            <Link
+              href="/"
+              target={footerLinkNewTab ? "_blank" : undefined}
+              rel={footerLinkNewTab ? "noopener noreferrer" : undefined}
+              aria-label={footerLinkLabel}
+            >
               <ArrowUpRight className="text-white/55" aria-hidden="true" />
-              {!collapsed ? <span>Lihat website</span> : null}
+              {!collapsed ? <span>{footerLinkLabel}</span> : null}
             </Link>
           </SidebarMenuButton>
         </SidebarFooter>
@@ -230,15 +239,21 @@ function SharedSidebar<TView extends string>({
 function SharedHeader({
   user,
   title,
+  titleNode,
   accountMenuItems,
   headerActions,
+  footerLinkLabel = "Lihat website",
+  footerLinkNewTab = false,
   onLogout,
   logoutPending,
 }: {
   user: User;
   title: string;
+  titleNode?: ReactNode;
   accountMenuItems: SharedAccountMenuItem[];
   headerActions?: ReactNode;
+  footerLinkLabel?: string;
+  footerLinkNewTab?: boolean;
   onLogout: () => void;
   logoutPending?: boolean;
 }) {
@@ -273,9 +288,11 @@ function SharedHeader({
           >
             <PanelLeft className="size-4" />
           </button>
-          <span className="truncate text-sm font-semibold tracking-tight text-[#172720]">
-            {title}
-          </span>
+          {titleNode ?? (
+            <span className="truncate text-sm font-semibold tracking-tight text-[#172720]">
+              {title}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -323,9 +340,13 @@ function SharedHeader({
                 </DropdownMenuItem>
               ))}
               <DropdownMenuItem asChild className="min-h-9 rounded-md text-xs">
-                <Link href="/">
+                <Link
+                  href="/"
+                  target={footerLinkNewTab ? "_blank" : undefined}
+                  rel={footerLinkNewTab ? "noopener noreferrer" : undefined}
+                >
                   <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                  Lihat website
+                  {footerLinkLabel}
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-[#E3E7E2]" />
@@ -348,12 +369,16 @@ function SharedHeader({
 export function SharedWorkspaceShell<TView extends string>({
   user,
   title,
+  titleNode,
   activeView,
   homeView,
   navLabel,
   navGroups,
   accountMenuItems,
   headerActions,
+  footerLinkLabel,
+  footerLinkNewTab,
+  mainId = "workspace-main",
   onNavigate,
   onLogout,
   logoutPending,
@@ -362,12 +387,16 @@ export function SharedWorkspaceShell<TView extends string>({
 }: {
   user: User;
   title: string;
+  titleNode?: ReactNode;
   activeView: TView;
   homeView: TView;
   navLabel: string;
   navGroups: SharedNavGroup<TView>[];
   accountMenuItems: SharedAccountMenuItem[];
   headerActions?: ReactNode;
+  footerLinkLabel?: string;
+  footerLinkNewTab?: boolean;
+  mainId?: string;
   onNavigate: (view: TView) => void;
   onLogout: () => void;
   logoutPending?: boolean;
@@ -390,7 +419,7 @@ export function SharedWorkspaceShell<TView extends string>({
           }
         >
           <a
-            href="#workspace-main"
+            href={`#${mainId}`}
             className="sr-only z-50 bg-white p-4 text-[#123C30] focus:not-sr-only focus:fixed"
           >
             Lewati navigasi
@@ -401,18 +430,23 @@ export function SharedWorkspaceShell<TView extends string>({
             navLabel={navLabel}
             groups={navGroups}
             onNavigate={onNavigate}
+            footerLinkLabel={footerLinkLabel}
+            footerLinkNewTab={footerLinkNewTab}
           />
           <SidebarInset className="min-w-0 overflow-x-clip bg-[#F7F8F5]">
             <SharedHeader
               user={user}
               title={title}
+              titleNode={titleNode}
               accountMenuItems={accountMenuItems}
               headerActions={headerActions}
+              footerLinkLabel={footerLinkLabel}
+              footerLinkNewTab={footerLinkNewTab}
               onLogout={onLogout}
               logoutPending={logoutPending}
             />
             <motion.main
-              id="workspace-main"
+              id={mainId}
               tabIndex={-1}
               initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}

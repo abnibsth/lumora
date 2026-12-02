@@ -15,10 +15,6 @@ import {
   ExternalLink,
   ToggleLeft,
   ToggleRight,
-  Layers,
-  Clock,
-  UserCheck,
-  X,
   Upload,
 } from "lucide-react";
 import type {
@@ -28,6 +24,12 @@ import type {
 } from "@/types/homepage";
 import { DEFAULT_HOMEPAGE_CONTENT } from "@/lib/homepage-defaults";
 import { uploadMediaApi } from "@/lib/api";
+import {
+  AdminConfirmDialog,
+  AdminDetailDrawer,
+  AdminPageHeader,
+  AdminStatusIndicator,
+} from "@/components/admin";
 
 export default function HomepageEditor() {
   const [loading, setLoading] = useState(true);
@@ -61,8 +63,9 @@ export default function HomepageEditor() {
   const [loadingRevisions, setLoadingRevisions] = useState(false);
   const [restoringVersion, setRestoringVersion] = useState<string | null>(null);
 
-  // Publish confirmation modal
+  // Publish & Restore confirmation modals
   const [showPublishConfirm, setShowPublishConfirm] = useState(false);
+  const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null);
 
   // Load initial homepage state
   useEffect(() => {
@@ -235,14 +238,11 @@ export default function HomepageEditor() {
     }
   }
 
-  // Restore revision to draft
+  // Restore revision to draft (confirmed via AdminConfirmDialog)
   async function handleRestoreRevision(revisionId: string) {
-    if (!confirm(`Pulihkan revisi #${revisionId.slice(0, 8)} ke draft aktif? Perubahan draft Anda saat ini akan ditimpa.`)) {
-      return;
-    }
-
     try {
       setRestoringVersion(revisionId);
+      setError(null);
       const res = await fetch("/api/v1/admin/homepage/revisions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -259,11 +259,13 @@ export default function HomepageEditor() {
       setAdminState(restoredState);
       setContent(restoredState.draftContent);
       setOriginalContent(JSON.stringify(restoredState.draftContent));
+      setPendingRestoreId(null);
       setShowRevisions(false);
-      setSuccessMessage(`Revisi #${revisionId.slice(0, 8)} berhasil dipulihkan ke draft aktif! Silakan periksa lalu publikasikan.`);
+      setSuccessMessage(`Revisi #${revisionId.slice(0, 8)} berhasil dipulihkan ke draft aktif.`);
       setTimeout(() => setSuccessMessage(null), 5000);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Gagal memulihkan revisi.");
+      setPendingRestoreId(null);
+      setError(err instanceof Error ? err.message : "Gagal memulihkan revisi.");
     } finally {
       setRestoringVersion(null);
     }
@@ -271,135 +273,47 @@ export default function HomepageEditor() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[400px] flex-col items-center justify-center rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] p-8 text-center">
-        <div className="size-8 animate-spin rounded-full border-3 border-[#123f32] border-t-transparent" />
-        <p className="mt-4 text-sm font-medium text-[#123f32]">Memuat editor konten beranda...</p>
+      <div className="flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-[#E3E7E2] bg-white p-8 text-center">
+        <div className="size-7 animate-spin rounded-full border-2 border-[#123C30] border-t-transparent" />
+        <p className="mt-3 text-sm font-medium text-[#5C6B63]">Memuat editor konten beranda...</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Alert Notifications */}
-      {error && (
-        <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="size-4 shrink-0 text-red-600" />
-            <span>{error}</span>
-          </div>
-          <button onClick={() => setError(null)} className="text-xs font-semibold hover:underline">
-            Tutup
-          </button>
-        </div>
-      )}
-
-      {successMessage && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-            <span>{successMessage}</span>
-          </div>
-          <button onClick={() => setSuccessMessage(null)} className="text-xs font-semibold hover:underline">
-            Tutup
-          </button>
-        </div>
-      )}
-
-      {/* Top Action Bar */}
-      <header className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] p-5 shadow-xs sm:p-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#123f32]/10 px-2.5 py-0.5 font-semibold text-[#123f32]">
-                <Layers className="size-3" />
-                CMS Beranda
-              </span>
-              {isDirty ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 font-medium text-amber-800">
-                  <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
-                  Ada Perubahan Belum Disimpan
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800">
-                  <CheckCircle2 className="size-3" />
-                  Draft Tersimpan
-                </span>
-              )}
-            </div>
-
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#123f32] sm:text-3xl">
-              Manajemen Konten Beranda
-            </h1>
-            <p className="mt-1 text-xs text-[#526059] sm:text-sm">
-              Kelola teks, headline, narasi fitur, CTA, dan visibilitas 8 section landing page LUMORA.
-            </p>
-
-            {adminState && (
-              <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[#526059]">
-                <div className="flex items-center gap-1">
-                  <Clock className="size-3.5 text-[#123f32]" />
-                  <span>
-                    Draft diedit:{" "}
-                    <strong>
-                      {new Date(adminState.draftUpdatedAt).toLocaleString("id-ID", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
-                    </strong>
-                  </span>
-                </div>
-                {adminState.lastPublishedAt && (
-                  <div className="flex items-center gap-1 border-l border-[#d8d8cf] pl-4">
-                    <UserCheck className="size-3.5 text-emerald-700" />
-                    <span>
-                      Terakhir publikasi:{" "}
-                      <strong>
-                        {new Date(adminState.lastPublishedAt).toLocaleString("id-ID", {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
-                      </strong>
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-4">
+      <AdminPageHeader
+        title="Manajemen Beranda"
+        description="Kelola teks, headline, tautan CTA, dan visibilitas bagian pada halaman beranda publik."
+        actions={
+          <>
             <button
               type="button"
               onClick={openRevisionsModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#d8d8cf] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#123f32] transition-colors hover:bg-[#e7efe9]"
-              title="Lihat riwayat versi publikasi"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E3E7E2] bg-white px-3 text-[13px] font-medium text-[#172720] transition-colors hover:bg-[#EDF4EE]"
             >
-              <History className="size-4" />
+              <History className="size-4 text-[#5C6B63]" aria-hidden="true" />
               <span>Riwayat</span>
             </button>
 
             <Link
               href="/admin/beranda/preview"
               target="_blank"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#123f32]/20 bg-[#f5f2e9] px-3.5 py-2.5 text-xs font-semibold text-[#123f32] transition-colors hover:bg-[#e7efe9]"
-              title="Buka pratinjau draft di tab baru"
+              rel="noopener noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E3E7E2] bg-white px-3 text-[13px] font-medium text-[#172720] transition-colors hover:bg-[#EDF4EE]"
             >
-              <Eye className="size-4" />
+              <Eye className="size-4 text-[#5C6B63]" aria-hidden="true" />
               <span>Pratinjau Draft</span>
-              <ExternalLink className="size-3 text-[#526059]" />
+              <ExternalLink className="size-3 text-[#5C6B63]" aria-hidden="true" />
             </Link>
 
             <button
               type="button"
               onClick={handleSaveDraft}
               disabled={saving || !isDirty}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors shadow-2xs ${
-                isDirty
-                  ? "bg-[#123f32] text-white hover:bg-[#0b3027]"
-                  : "bg-[#e7efe9] text-[#71827a] cursor-not-allowed"
-              }`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E3E7E2] bg-white px-3.5 text-[13px] font-medium text-[#172720] transition-colors hover:bg-[#EDF4EE] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Save className="size-4" />
+              <Save className="size-4 text-[#5C6B63]" aria-hidden="true" />
               <span>{saving ? "Menyimpan..." : "Simpan Draft"}</span>
             </button>
 
@@ -407,41 +321,120 @@ export default function HomepageEditor() {
               type="button"
               onClick={() => setShowPublishConfirm(true)}
               disabled={publishing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#b7df68] px-4 py-2.5 text-xs font-bold text-[#123f32] transition-colors hover:bg-[#a6d152] shadow-xs"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#123C30] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#0D2E25] disabled:opacity-60"
             >
-              <Send className="size-4" />
+              <Send className="size-3.5" aria-hidden="true" />
               <span>Publikasikan</span>
             </button>
-          </div>
+          </>
+        }
+      />
+
+      {/* Compact Draft Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3E7E2] bg-white px-4 py-2.5 text-xs text-[#5C6B63]">
+        <div className="flex flex-wrap items-center gap-4">
+          {isDirty ? (
+            <AdminStatusIndicator
+              tone="warning"
+              label="Ada perubahan belum disimpan"
+            />
+          ) : (
+            <AdminStatusIndicator
+              tone="success"
+              label="Draft tersimpan"
+              verifiedIcon
+            />
+          )}
+          {adminState ? (
+            <span>
+              Draft diperbarui:{" "}
+              <strong className="font-medium text-[#172720]">
+                {new Date(adminState.draftUpdatedAt).toLocaleString("id-ID", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </strong>
+            </span>
+          ) : null}
         </div>
-      </header>
+        {adminState?.lastPublishedAt ? (
+          <span>
+            Terakhir dipublikasikan:{" "}
+            <strong className="font-medium text-[#172720]">
+              {new Date(adminState.lastPublishedAt).toLocaleString("id-ID", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </strong>
+          </span>
+        ) : null}
+      </div>
+
+      {/* Alert Notifications */}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="font-medium hover:underline"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {successMessage && (
+        <div
+          role="status"
+          className="flex items-center justify-between rounded-lg border border-[#E3E7E2] bg-white px-4 py-3 text-xs text-[#172720]"
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 shrink-0 text-[#123C30]" aria-hidden="true" />
+            <span>{successMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessMessage(null)}
+            className="font-medium text-[#5C6B63] hover:text-[#172720]"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* Accordion List for 8 Homepage Sections */}
       <div className="space-y-4">
         {/* SECTION 1: HERO */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
           <button
             type="button"
             onClick={() => toggleSection("hero")}
-            className="flex w-full items-center justify-between p-5 sm:p-6 text-left transition-colors hover:bg-[#f5f2e9]"
+            className="flex w-full items-center justify-between p-5 sm:p-6 text-left transition-colors hover:bg-[#F7F8F5]"
           >
             <div className="flex items-center gap-3">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 01
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Hero Section</h2>
-                <p className="text-xs text-[#526059]">Headline utama, narasi hero, CTA pendaftaran, dan fallback banner</p>
+                <h2 className="text-base font-bold text-[#172720]">Hero Section</h2>
+                <p className="text-xs text-[#5C6B63]">Headline utama, narasi hero, CTA pendaftaran, dan fallback banner</p>
               </div>
             </div>
-            {openSections.hero ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+            {openSections.hero ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
           </button>
 
           {openSections.hero && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-5">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Wordmark</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Wordmark</label>
                   <input
                     type="text"
                     value={content.hero.wordmark}
@@ -451,11 +444,11 @@ export default function HomepageEditor() {
                         hero: { ...content.hero, wordmark: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm focus:border-[#123f32] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Catatan Kaki (Footnote)</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Catatan Kaki (Footnote)</label>
                   <input
                     type="text"
                     value={content.hero.footnote}
@@ -465,14 +458,14 @@ export default function HomepageEditor() {
                         hero: { ...content.hero, footnote: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm focus:border-[#123f32] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Headline Utama (Baris 1)</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Headline Utama (Baris 1)</label>
                   <input
                     type="text"
                     value={content.hero.headingLead}
@@ -482,11 +475,11 @@ export default function HomepageEditor() {
                         hero: { ...content.hero, headingLead: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm focus:border-[#123f32] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Headline Utama (Penekanan / Italic)</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Headline Utama (Penekanan / Italic)</label>
                   <input
                     type="text"
                     value={content.hero.headingEmphasis}
@@ -496,13 +489,13 @@ export default function HomepageEditor() {
                         hero: { ...content.hero, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm focus:border-[#123f32] focus:outline-none font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none font-serif italic"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi Hero</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi Hero</label>
                 <textarea
                   rows={2}
                   value={content.hero.description}
@@ -512,13 +505,13 @@ export default function HomepageEditor() {
                       hero: { ...content.hero, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm focus:border-[#123f32] focus:outline-none leading-relaxed"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none leading-relaxed"
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#e7efe9]">
+              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#E3E7E2]">
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tombol Utama (Lime Button)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tombol Utama (Lime Button)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -533,7 +526,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                     />
                     <input
                       type="text"
@@ -548,13 +541,13 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tombol Kedua (Link Jelajah)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tombol Kedua (Link Jelajah)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -569,7 +562,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                     />
                     <input
                       type="text"
@@ -584,17 +577,17 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Fallback Image Settings */}
-              <div className="pt-2 border-t border-[#e7efe9] space-y-3">
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#123f32]">Fallback Banner (Jika Belum Ada Profil Terbit)</span>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#123f32] bg-white px-3 py-1 text-xs font-semibold text-[#123f32] hover:bg-[#e7efe9] transition-colors">
+                  <span className="text-xs font-bold text-[#172720]">Fallback Banner (Jika Belum Ada Profil Terbit)</span>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#123f32] bg-white px-3 py-1 text-xs font-semibold text-[#172720] hover:bg-[#EDF4EE] transition-colors">
                     <Upload className="size-3.5" />
                     <span>{uploadingHeroMedia ? "Mengunggah..." : "Unggah Gambar Baru"}</span>
                     <input
@@ -609,7 +602,7 @@ export default function HomepageEditor() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-[11px] text-[#526059] mb-1">Path/URL Gambar Fallback</label>
+                    <label className="block text-[11px] text-[#5C6B63] mb-1">Path/URL Gambar Fallback</label>
                     <input
                       type="text"
                       value={content.hero.fallbackImage.src}
@@ -622,11 +615,11 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-[#526059] mb-1">Caption Ilustrasi</label>
+                    <label className="block text-[11px] text-[#5C6B63] mb-1">Caption Ilustrasi</label>
                     <input
                       type="text"
                       value={content.hero.fallbackImage.caption}
@@ -639,14 +632,14 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs"
+                      className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                     />
                   </div>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-[11px] text-[#526059] mb-1">Alt Text Gambar</label>
+                    <label className="block text-[11px] text-[#5C6B63] mb-1">Alt Text Gambar</label>
                     <input
                       type="text"
                       value={content.hero.fallbackImage.alt}
@@ -659,12 +652,12 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs"
+                      className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                       placeholder="Deskripsi untuk pembaca layar (accessibility)"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-[#526059] mb-1">Teks Disclaimer (Disclosure)</label>
+                    <label className="block text-[11px] text-[#5C6B63] mb-1">Teks Disclaimer (Disclosure)</label>
                     <input
                       type="text"
                       value={content.hero.fallbackImage.disclosure}
@@ -677,7 +670,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs"
+                      className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                       placeholder="e.g. Visual ilustrasi, bukan profil bisnis terdaftar."
                     />
                   </div>
@@ -689,19 +682,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 2: VALUE PROPOSITION */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("value")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 02
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Value Proposition Section</h2>
-                <p className="text-xs text-[#526059]">Pernyataan nilai dan 3 pilar solusi untuk UMKM lokal</p>
+                <h2 className="text-base font-bold text-[#172720]">Value Proposition Section</h2>
+                <p className="text-xs text-[#5C6B63]">Pernyataan nilai dan 3 pilar solusi untuk UMKM lokal</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -713,12 +706,12 @@ export default function HomepageEditor() {
                     value: { ...content.value, visible: !content.value.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
                 title="Tampilkan / Sembunyikan section"
               >
                 {content.value.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -729,16 +722,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("value")}>
-                {openSections.value ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.value ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.value && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-5">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-5">
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.value.eyebrow}
@@ -748,11 +741,11 @@ export default function HomepageEditor() {
                         value: { ...content.value, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Lead</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Lead</label>
                   <input
                     type="text"
                     value={content.value.headingLead}
@@ -762,11 +755,11 @@ export default function HomepageEditor() {
                         value: { ...content.value, headingLead: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Emphasis</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Emphasis</label>
                   <input
                     type="text"
                     value={content.value.headingEmphasis}
@@ -776,13 +769,13 @@ export default function HomepageEditor() {
                         value: { ...content.value, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi Narasi</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi Narasi</label>
                 <textarea
                   rows={2}
                   value={content.value.description}
@@ -792,17 +785,17 @@ export default function HomepageEditor() {
                       value: { ...content.value, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
               {/* 3 Points */}
-              <div className="pt-2 border-t border-[#e7efe9] space-y-3">
-                <span className="text-xs font-bold text-[#123f32]">3 Poin Nilai Tambah</span>
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-3">
+                <span className="text-xs font-bold text-[#172720]">3 Poin Nilai Tambah</span>
                 <div className="grid gap-4 sm:grid-cols-3">
                   {content.value.points.map((point, index) => (
-                    <div key={index} className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-3 space-y-2">
-                      <span className="text-[11px] font-bold text-[#123f32]">Poin 0{index + 1}</span>
+                    <div key={index} className="rounded-xl border border-[#E3E7E2] bg-white p-3 space-y-2">
+                      <span className="text-[11px] font-bold text-[#172720]">Poin 0{index + 1}</span>
                       <input
                         type="text"
                         placeholder="Judul poin"
@@ -815,7 +808,7 @@ export default function HomepageEditor() {
                             value: { ...content.value, points: updated },
                           });
                         }}
-                        className="w-full rounded-lg border border-[#d8d8cf] bg-white px-3 py-1.5 text-xs font-semibold"
+                        className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-semibold"
                       />
                       <textarea
                         rows={3}
@@ -829,7 +822,7 @@ export default function HomepageEditor() {
                             value: { ...content.value, points: updated },
                           });
                         }}
-                        className="w-full rounded-lg border border-[#d8d8cf] bg-white px-3 py-1.5 text-xs"
+                        className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                       />
                     </div>
                   ))}
@@ -840,19 +833,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 3: JELAJAHI UMKM DISCOVERY */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("discovery")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 03
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Jelajahi UMKM Section</h2>
-                <p className="text-xs text-[#526059]">Header katalog bisnis (data profil tetap dinamis dari API)</p>
+                <h2 className="text-base font-bold text-[#172720]">Jelajahi UMKM Section</h2>
+                <p className="text-xs text-[#5C6B63]">Header katalog bisnis (data profil tetap dinamis dari API)</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -864,11 +857,11 @@ export default function HomepageEditor() {
                     discovery: { ...content.discovery, visible: !content.discovery.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.discovery.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -879,16 +872,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("discovery")}>
-                {openSections.discovery ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.discovery ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.discovery && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-4">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.discovery.eyebrow}
@@ -898,11 +891,11 @@ export default function HomepageEditor() {
                         discovery: { ...content.discovery, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Judul Heading</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Judul Heading</label>
                   <input
                     type="text"
                     value={content.discovery.heading}
@@ -912,13 +905,13 @@ export default function HomepageEditor() {
                         discovery: { ...content.discovery, heading: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi</label>
                 <textarea
                   rows={2}
                   value={content.discovery.description}
@@ -928,12 +921,12 @@ export default function HomepageEditor() {
                       discovery: { ...content.discovery, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
-              <div className="pt-2 border-t border-[#e7efe9] space-y-2">
-                <span className="text-xs font-bold text-[#123f32]">Tautan CTA Jelajahi Semua</span>
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-2">
+                <span className="text-xs font-bold text-[#172720]">Tautan CTA Jelajahi Semua</span>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="text"
@@ -947,7 +940,7 @@ export default function HomepageEditor() {
                         },
                       })
                     }
-                    className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-medium"
+                    className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-medium"
                   />
                   <input
                     type="text"
@@ -961,7 +954,7 @@ export default function HomepageEditor() {
                         },
                       })
                     }
-                    className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                    className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                   />
                 </div>
               </div>
@@ -970,19 +963,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 4: FITUR LUMORA */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("features")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 04
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Fitur LUMORA Section</h2>
-                <p className="text-xs text-[#526059]">Daftar 4 fitur utama platform dan link asisten AI</p>
+                <h2 className="text-base font-bold text-[#172720]">Fitur LUMORA Section</h2>
+                <p className="text-xs text-[#5C6B63]">Daftar 4 fitur utama platform dan link asisten AI</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -994,11 +987,11 @@ export default function HomepageEditor() {
                     features: { ...content.features, visible: !content.features.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.features.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -1009,16 +1002,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("features")}>
-                {openSections.features ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.features ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.features && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-5">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-5">
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.features.eyebrow}
@@ -1028,11 +1021,11 @@ export default function HomepageEditor() {
                         features: { ...content.features, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Lead</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Lead</label>
                   <input
                     type="text"
                     value={content.features.headingLead}
@@ -1042,11 +1035,11 @@ export default function HomepageEditor() {
                         features: { ...content.features, headingLead: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Emphasis</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Emphasis</label>
                   <input
                     type="text"
                     value={content.features.headingEmphasis}
@@ -1056,13 +1049,13 @@ export default function HomepageEditor() {
                         features: { ...content.features, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi</label>
                 <textarea
                   rows={2}
                   value={content.features.description}
@@ -1072,14 +1065,14 @@ export default function HomepageEditor() {
                       features: { ...content.features, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
               {/* Action Buttons for Features Section */}
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#e7efe9]">
+              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#E3E7E2]">
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tombol Utama (Buat Profil)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tombol Utama (Buat Profil)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1094,7 +1087,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-medium"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-medium"
                     />
                     <input
                       type="text"
@@ -1109,13 +1102,13 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tautan Sekunder (Asisten AI)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tautan Sekunder (Asisten AI)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1130,7 +1123,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-medium"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-medium"
                     />
                     <input
                       type="text"
@@ -1145,20 +1138,20 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
               </div>
 
               {/* 4 Feature Items */}
-              <div className="pt-2 border-t border-[#e7efe9] space-y-3">
-                <span className="text-xs font-bold text-[#123f32]">4 Item Fitur Platform</span>
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-3">
+                <span className="text-xs font-bold text-[#172720]">4 Item Fitur Platform</span>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   {content.features.items.map((item, index) => (
-                    <div key={index} className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-3 space-y-2">
-                      <span className="text-[11px] font-bold text-[#123f32]">Fitur 0{index + 1}</span>
+                    <div key={index} className="rounded-xl border border-[#E3E7E2] bg-white p-3 space-y-2">
+                      <span className="text-[11px] font-bold text-[#172720]">Fitur 0{index + 1}</span>
                       <input
                         type="text"
                         value={item.title}
@@ -1170,7 +1163,7 @@ export default function HomepageEditor() {
                             features: { ...content.features, items: updated },
                           });
                         }}
-                        className="w-full rounded-lg border border-[#d8d8cf] bg-white px-3 py-1.5 text-xs font-semibold"
+                        className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-semibold"
                       />
                       <textarea
                         rows={2}
@@ -1183,7 +1176,7 @@ export default function HomepageEditor() {
                             features: { ...content.features, items: updated },
                           });
                         }}
-                        className="w-full rounded-lg border border-[#d8d8cf] bg-white px-3 py-1.5 text-xs"
+                        className="w-full rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs"
                       />
                     </div>
                   ))}
@@ -1194,19 +1187,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 5: CERITA & PERJALANAN */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("journey")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 05
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Cerita & Perjalanan Usaha</h2>
-                <p className="text-xs text-[#526059]">Header timeline perkembangan (timeline dinamis dari milestone UMKM)</p>
+                <h2 className="text-base font-bold text-[#172720]">Cerita & Perjalanan Usaha</h2>
+                <p className="text-xs text-[#5C6B63]">Header timeline perkembangan (timeline dinamis dari milestone UMKM)</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -1218,11 +1211,11 @@ export default function HomepageEditor() {
                     journey: { ...content.journey, visible: !content.journey.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.journey.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -1233,16 +1226,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("journey")}>
-                {openSections.journey ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.journey ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.journey && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-4">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-4">
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.journey.eyebrow}
@@ -1252,11 +1245,11 @@ export default function HomepageEditor() {
                         journey: { ...content.journey, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Lead</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Lead</label>
                   <input
                     type="text"
                     value={content.journey.headingLead}
@@ -1266,11 +1259,11 @@ export default function HomepageEditor() {
                         journey: { ...content.journey, headingLead: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Heading Emphasis</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Heading Emphasis</label>
                   <input
                     type="text"
                     value={content.journey.headingEmphasis}
@@ -1280,13 +1273,13 @@ export default function HomepageEditor() {
                         journey: { ...content.journey, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi</label>
                 <textarea
                   rows={2}
                   value={content.journey.description}
@@ -1296,7 +1289,7 @@ export default function HomepageEditor() {
                       journey: { ...content.journey, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
             </div>
@@ -1304,19 +1297,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 6: CARA KERJA */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("howItWorks")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 06
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Cara Kerja Section</h2>
-                <p className="text-xs text-[#526059]">5 langkah untuk UMKM dan 5 langkah untuk Mitra/Investor</p>
+                <h2 className="text-base font-bold text-[#172720]">Cara Kerja Section</h2>
+                <p className="text-xs text-[#5C6B63]">5 langkah untuk UMKM dan 5 langkah untuk Mitra/Investor</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -1328,11 +1321,11 @@ export default function HomepageEditor() {
                     howItWorks: { ...content.howItWorks, visible: !content.howItWorks.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.howItWorks.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -1343,16 +1336,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("howItWorks")}>
-                {openSections.howItWorks ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.howItWorks ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.howItWorks && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-5">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.howItWorks.eyebrow}
@@ -1362,11 +1355,11 @@ export default function HomepageEditor() {
                         howItWorks: { ...content.howItWorks, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Judul Heading</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Judul Heading</label>
                   <input
                     type="text"
                     value={content.howItWorks.heading}
@@ -1376,13 +1369,13 @@ export default function HomepageEditor() {
                         howItWorks: { ...content.howItWorks, heading: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi</label>
                 <textarea
                   rows={2}
                   value={content.howItWorks.description}
@@ -1392,14 +1385,14 @@ export default function HomepageEditor() {
                       howItWorks: { ...content.howItWorks, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
               {/* Steps for UMKM */}
-              <div className="pt-2 border-t border-[#e7efe9] space-y-3">
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#123f32]">Alur Sisi 1: {content.howItWorks.umkmLabel}</span>
+                  <span className="text-xs font-bold text-[#172720]">Alur Sisi 1: {content.howItWorks.umkmLabel}</span>
                   <input
                     type="text"
                     value={content.howItWorks.umkmLabel}
@@ -1409,14 +1402,14 @@ export default function HomepageEditor() {
                         howItWorks: { ...content.howItWorks, umkmLabel: e.target.value },
                       })
                     }
-                    className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-2.5 py-1 text-xs"
+                    className="rounded-lg border border-[#E3E7E2] bg-white px-2.5 py-1 text-xs"
                     placeholder="Label Tab UMKM"
                   />
                 </div>
                 <div className="grid gap-2 sm:grid-cols-5">
                   {content.howItWorks.umkmSteps.map((step, idx) => (
-                    <div key={idx} className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-2.5 space-y-1.5">
-                      <span className="text-[10px] font-bold text-[#123f32]">Step 0{idx + 1}</span>
+                    <div key={idx} className="rounded-xl border border-[#E3E7E2] bg-white p-2.5 space-y-1.5">
+                      <span className="text-[10px] font-bold text-[#172720]">Step 0{idx + 1}</span>
                       <input
                         type="text"
                         value={step.title}
@@ -1428,7 +1421,7 @@ export default function HomepageEditor() {
                             howItWorks: { ...content.howItWorks, umkmSteps: updated },
                           });
                         }}
-                        className="w-full rounded border border-[#d8d8cf] bg-white px-2 py-1 text-xs font-medium"
+                        className="w-full rounded border border-[#E3E7E2] bg-white px-2 py-1 text-xs font-medium"
                       />
                       <textarea
                         rows={2}
@@ -1441,7 +1434,7 @@ export default function HomepageEditor() {
                             howItWorks: { ...content.howItWorks, umkmSteps: updated },
                           });
                         }}
-                        className="w-full rounded border border-[#d8d8cf] bg-white px-2 py-1 text-[11px]"
+                        className="w-full rounded border border-[#E3E7E2] bg-white px-2 py-1 text-[11px]"
                       />
                     </div>
                   ))}
@@ -1449,9 +1442,9 @@ export default function HomepageEditor() {
               </div>
 
               {/* Steps for Partner */}
-              <div className="pt-2 border-t border-[#e7efe9] space-y-3">
+              <div className="pt-2 border-t border-[#E3E7E2] space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#123f32]">Alur Sisi 2: {content.howItWorks.partnerLabel}</span>
+                  <span className="text-xs font-bold text-[#172720]">Alur Sisi 2: {content.howItWorks.partnerLabel}</span>
                   <input
                     type="text"
                     value={content.howItWorks.partnerLabel}
@@ -1461,14 +1454,14 @@ export default function HomepageEditor() {
                         howItWorks: { ...content.howItWorks, partnerLabel: e.target.value },
                       })
                     }
-                    className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-2.5 py-1 text-xs"
+                    className="rounded-lg border border-[#E3E7E2] bg-white px-2.5 py-1 text-xs"
                     placeholder="Label Tab Mitra"
                   />
                 </div>
                 <div className="grid gap-2 sm:grid-cols-5">
                   {content.howItWorks.partnerSteps.map((step, idx) => (
-                    <div key={idx} className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-2.5 space-y-1.5">
-                      <span className="text-[10px] font-bold text-[#123f32]">Step 0{idx + 1}</span>
+                    <div key={idx} className="rounded-xl border border-[#E3E7E2] bg-white p-2.5 space-y-1.5">
+                      <span className="text-[10px] font-bold text-[#172720]">Step 0{idx + 1}</span>
                       <input
                         type="text"
                         value={step.title}
@@ -1480,7 +1473,7 @@ export default function HomepageEditor() {
                             howItWorks: { ...content.howItWorks, partnerSteps: updated },
                           });
                         }}
-                        className="w-full rounded border border-[#d8d8cf] bg-white px-2 py-1 text-xs font-medium"
+                        className="w-full rounded border border-[#E3E7E2] bg-white px-2 py-1 text-xs font-medium"
                       />
                       <textarea
                         rows={2}
@@ -1493,7 +1486,7 @@ export default function HomepageEditor() {
                             howItWorks: { ...content.howItWorks, partnerSteps: updated },
                           });
                         }}
-                        className="w-full rounded border border-[#d8d8cf] bg-white px-2 py-1 text-[11px]"
+                        className="w-full rounded border border-[#E3E7E2] bg-white px-2 py-1 text-[11px]"
                       />
                     </div>
                   ))}
@@ -1504,19 +1497,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 7: LUMORA AI */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("ai")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 07
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">LUMORA AI Section</h2>
-                <p className="text-xs text-[#526059]">Narasi asisten AI, disclaimer guardrail, dan batasan sistem</p>
+                <h2 className="text-base font-bold text-[#172720]">LUMORA AI Section</h2>
+                <p className="text-xs text-[#5C6B63]">Narasi asisten AI, disclaimer guardrail, dan batasan sistem</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -1528,11 +1521,11 @@ export default function HomepageEditor() {
                     ai: { ...content.ai, visible: !content.ai.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.ai.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -1543,16 +1536,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("ai")}>
-                {openSections.ai ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.ai ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.ai && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-4">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.ai.eyebrow}
@@ -1562,11 +1555,11 @@ export default function HomepageEditor() {
                         ai: { ...content.ai, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Judul Heading</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Judul Heading</label>
                   <input
                     type="text"
                     value={content.ai.heading}
@@ -1576,13 +1569,13 @@ export default function HomepageEditor() {
                         ai: { ...content.ai, heading: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi Narasi AI</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi Narasi AI</label>
                 <textarea
                   rows={2}
                   value={content.ai.description}
@@ -1592,13 +1585,13 @@ export default function HomepageEditor() {
                       ai: { ...content.ai, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#e7efe9]">
+              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#E3E7E2]">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Judul Guardrail</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Judul Guardrail</label>
                   <input
                     type="text"
                     value={content.ai.guardrailTitle}
@@ -1608,11 +1601,11 @@ export default function HomepageEditor() {
                         ai: { ...content.ai, guardrailTitle: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Teks Disclaimer Guardrail</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Teks Disclaimer Guardrail</label>
                   <input
                     type="text"
                     value={content.ai.guardrailDescription}
@@ -1622,7 +1615,7 @@ export default function HomepageEditor() {
                         ai: { ...content.ai, guardrailDescription: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
@@ -1631,19 +1624,19 @@ export default function HomepageEditor() {
         </section>
 
         {/* SECTION 8: FINAL CTA */}
-        <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-2xs overflow-hidden">
-          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#f5f2e9]">
+        <section className="rounded-lg border border-[#E3E7E2] bg-white shadow-2xs overflow-hidden">
+          <div className="flex w-full items-center justify-between p-5 sm:p-6 transition-colors hover:bg-[#F7F8F5]">
             <button
               type="button"
               onClick={() => toggleSection("finalCta")}
               className="flex items-center gap-3 text-left flex-1"
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123f32] text-xs font-bold text-[#b7df68]">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[#123C30] text-xs font-bold text-[#b7df68]">
                 08
               </span>
               <div>
-                <h2 className="text-base font-bold text-[#123f32]">Final CTA Section</h2>
-                <p className="text-xs text-[#526059]">Ajakan bertindak penutup halaman, tombol daftar dan jelajahi</p>
+                <h2 className="text-base font-bold text-[#172720]">Final CTA Section</h2>
+                <p className="text-xs text-[#5C6B63]">Ajakan bertindak penutup halaman, tombol daftar dan jelajahi</p>
               </div>
             </button>
             <div className="flex items-center gap-4">
@@ -1655,11 +1648,11 @@ export default function HomepageEditor() {
                     finalCta: { ...content.finalCta, visible: !content.finalCta.visible },
                   })
                 }
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#123f32]"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#172720]"
               >
                 {content.finalCta.visible ? (
                   <>
-                    <ToggleRight className="size-6 text-[#123f32]" />
+                    <ToggleRight className="size-6 text-[#172720]" />
                     <span className="hidden sm:inline">Tampil</span>
                   </>
                 ) : (
@@ -1670,16 +1663,16 @@ export default function HomepageEditor() {
                 )}
               </button>
               <button type="button" onClick={() => toggleSection("finalCta")}>
-                {openSections.finalCta ? <ChevronUp className="size-5 text-[#526059]" /> : <ChevronDown className="size-5 text-[#526059]" />}
+                {openSections.finalCta ? <ChevronUp className="size-5 text-[#5C6B63]" /> : <ChevronDown className="size-5 text-[#5C6B63]" />}
               </button>
             </div>
           </div>
 
           {openSections.finalCta && (
-            <div className="border-t border-[#d8d8cf] p-5 sm:p-6 bg-white space-y-4">
+            <div className="border-t border-[#E3E7E2] p-5 sm:p-6 bg-white space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Eyebrow</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Eyebrow</label>
                   <input
                     type="text"
                     value={content.finalCta.eyebrow}
@@ -1689,11 +1682,11 @@ export default function HomepageEditor() {
                         finalCta: { ...content.finalCta, eyebrow: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#123f32] mb-1">Judul Heading</label>
+                  <label className="block text-xs font-semibold text-[#172720] mb-1">Judul Heading</label>
                   <input
                     type="text"
                     value={content.finalCta.heading}
@@ -1703,13 +1696,13 @@ export default function HomepageEditor() {
                         finalCta: { ...content.finalCta, heading: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#123f32] mb-1">Deskripsi Ajakan</label>
+                <label className="block text-xs font-semibold text-[#172720] mb-1">Deskripsi Ajakan</label>
                 <textarea
                   rows={2}
                   value={content.finalCta.description}
@@ -1719,13 +1712,13 @@ export default function HomepageEditor() {
                       finalCta: { ...content.finalCta, description: e.target.value },
                     })
                   }
-                  className="w-full rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] px-3.5 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm"
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#e7efe9]">
+              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-[#E3E7E2]">
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tombol Utama (Daftarkan UMKM)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tombol Utama (Daftarkan UMKM)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1740,7 +1733,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-medium"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-medium"
                     />
                     <input
                       type="text"
@@ -1755,13 +1748,13 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <span className="text-xs font-bold text-[#123f32]">Tombol Kedua (Jelajahi Bisnis)</span>
+                  <span className="text-xs font-bold text-[#172720]">Tombol Kedua (Jelajahi Bisnis)</span>
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="text"
@@ -1776,7 +1769,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-medium"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-medium"
                     />
                     <input
                       type="text"
@@ -1791,7 +1784,7 @@ export default function HomepageEditor() {
                           },
                         })
                       }
-                      className="rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] px-3 py-1.5 text-xs font-mono"
+                      className="rounded-lg border border-[#E3E7E2] bg-white px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
                 </div>
@@ -1801,123 +1794,101 @@ export default function HomepageEditor() {
         </section>
       </div>
 
-      {/* Confirmation Modal for Publishing */}
-      {showPublishConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#d8d8cf] bg-white p-6 shadow-xl space-y-4">
-            <div className="flex items-center gap-3 text-[#123f32]">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-[#b7df68]/40 text-[#123f32]">
-                <Send className="size-5" />
-              </span>
-              <div>
-                <h3 className="text-lg font-bold">Publikasikan ke Publik?</h3>
-                <p className="text-xs text-[#526059]">Perubahan akan langsung tampil di beranda website publik.</p>
-              </div>
+      <AdminConfirmDialog
+        open={showPublishConfirm}
+        onOpenChange={setShowPublishConfirm}
+        title="Publikasikan konten beranda?"
+        description="Perubahan draft akan langsung tampil di halaman beranda publik dan disimpan sebagai revisi baru pada riwayat publikasi."
+        confirmLabel="Publikasikan"
+        pending={publishing}
+        onConfirm={() => void handlePublish()}
+      />
+
+      <AdminConfirmDialog
+        open={Boolean(pendingRestoreId)}
+        onOpenChange={(open) => {
+          if (!open) setPendingRestoreId(null);
+        }}
+        title="Pulihkan revisi ke draft?"
+        description={
+          pendingRestoreId
+            ? `Revisi #${pendingRestoreId.slice(0, 8)} akan dimuat ke draft aktif dan menggantikan perubahan draft yang belum dipublikasikan.`
+            : ""
+        }
+        confirmLabel="Pulihkan ke Draft"
+        pending={restoringVersion !== null}
+        onConfirm={() => {
+          if (pendingRestoreId) {
+            void handleRestoreRevision(pendingRestoreId);
+          }
+        }}
+      />
+
+      <AdminDetailDrawer
+        open={showRevisions}
+        onOpenChange={setShowRevisions}
+        title="Riwayat Revisi Beranda"
+        description="Daftar versi konten beranda yang pernah dipublikasikan."
+      >
+        <div className="space-y-3">
+          {loadingRevisions ? (
+            <div className="py-8 text-center text-xs text-[#5C6B63]">
+              Memuat riwayat revisi...
             </div>
-
-            <p className="text-xs leading-relaxed text-[#526059]">
-              Tindakan ini akan mengabadikan revisi baru dalam sistem riwayat. Anda dapat membatalkan atau memulihkan versi lama kapan saja melalui panel Riwayat Revisi.
-            </p>
-
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#e7efe9]">
-              <button
-                type="button"
-                onClick={() => setShowPublishConfirm(false)}
-                disabled={publishing}
-                className="rounded-xl border border-[#d8d8cf] px-4 py-2 text-xs font-semibold text-[#526059] hover:bg-[#f5f2e9]"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handlePublish}
-                disabled={publishing}
-                className="rounded-xl bg-[#123f32] px-4 py-2 text-xs font-bold text-white hover:bg-[#0b3027] transition-colors"
-              >
-                {publishing ? "Mempublikasikan..." : "Ya, Publikasikan Sekarang"}
-              </button>
+          ) : revisions.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#5C6B63]">
+              Belum ada riwayat publikasi. Konten saat ini menggunakan pengaturan bawaan.
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Revisions History Drawer / Modal */}
-      {showRevisions && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-2xl border border-[#d8d8cf] bg-white p-6 shadow-xl space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-[#e7efe9]">
-              <div className="flex items-center gap-2 text-[#123f32]">
-                <History className="size-5" />
-                <h3 className="text-lg font-bold">Riwayat Revisi Publikasi</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRevisions(false)}
-                className="rounded-lg p-1 text-[#526059] hover:bg-[#f5f2e9]"
+          ) : (
+            revisions.map((rev) => (
+              <div
+                key={rev.id}
+                className="flex flex-col justify-between gap-3 rounded-lg border border-[#E3E7E2] bg-[#F7F8F5] p-4 text-xs sm:flex-row sm:items-center"
               >
-                <X className="size-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-              {loadingRevisions ? (
-                <div className="py-8 text-center text-xs text-[#526059]">Memuat riwayat revisi...</div>
-              ) : revisions.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#526059]">
-                  Belum ada riwayat publikasi. Konten saat ini menggunakan default sistem.
-                </div>
-              ) : (
-                revisions.map((rev) => (
-                  <div
-                    key={rev.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#123f32]">
-                          Versi #{rev.id.slice(0, 8)}
-                        </span>
-                        <span className="text-[#526059]">
-                          • Dipublikasikan oleh <strong>{rev.publishedByName}</strong>
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-[#71827a]">
-                        {new Date(rev.publishedAt).toLocaleString("id-ID", {
-                          dateStyle: "full",
-                          timeStyle: "medium",
-                        })}
-                      </p>
-                      <p className="mt-1 text-[11px] text-[#526059] italic">
-                        Headline: &quot;{rev.content?.hero?.headingLead} {rev.content?.hero?.headingEmphasis}&quot;
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRestoreRevision(rev.id)}
-                      disabled={restoringVersion !== null}
-                      className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-[#123f32] bg-white px-3 py-1.5 font-semibold text-[#123f32] hover:bg-[#e7efe9] transition-colors"
-                    >
-                      <RotateCcw className="size-3.5" />
-                      <span>{restoringVersion === rev.id ? "Memulihkan..." : "Pulihkan ke Draft"}</span>
-                    </button>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-[#172720]">
+                      Versi #{rev.id.slice(0, 8)}
+                    </span>
+                    <span className="text-[#5C6B63]">
+                      · Oleh{" "}
+                      <strong className="font-medium text-[#172720]">
+                        {rev.publishedByName}
+                      </strong>
+                    </span>
                   </div>
-                ))
-              )}
-            </div>
+                  <p className="mt-1 text-[11px] text-[#5C6B63]">
+                    {new Date(rev.publishedAt).toLocaleString("id-ID", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </p>
+                  {rev.content?.hero?.headingLead ? (
+                    <p className="mt-1 truncate text-[11px] text-[#5C6B63]">
+                      &quot;{rev.content.hero.headingLead}{" "}
+                      {rev.content.hero.headingEmphasis}&quot;
+                    </p>
+                  ) : null}
+                </div>
 
-            <div className="flex justify-end pt-3 border-t border-[#e7efe9]">
-              <button
-                type="button"
-                onClick={() => setShowRevisions(false)}
-                className="rounded-xl border border-[#d8d8cf] px-4 py-2 text-xs font-semibold text-[#123f32] hover:bg-[#f5f2e9]"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingRestoreId(rev.id)}
+                  disabled={restoringVersion !== null}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-md border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#172720] transition-colors hover:bg-[#EDF4EE] disabled:opacity-50 sm:self-auto"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  <span>
+                    {restoringVersion === rev.id
+                      ? "Memulihkan..."
+                      : "Pulihkan ke Draft"}
+                  </span>
+                </button>
+              </div>
+            ))
+          )}
         </div>
-      )}
+      </AdminDetailDrawer>
     </div>
   );
 }

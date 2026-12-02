@@ -3,49 +3,54 @@
 import { useState, useMemo, useRef } from "react";
 import Image from "next/image";
 import {
-  Images,
-  Search,
-  Filter,
-  Upload,
-  Copy,
+  AlertCircle,
   Check,
+  Copy,
   ExternalLink,
-  Layers,
-  Video,
-  Info,
-  X,
+  FileCheck2,
+  Images,
   LayoutGrid,
   List,
-  AlertCircle,
   ShieldCheck,
-  Sparkles,
-  HardDrive,
-  FileCheck2,
+  Upload,
+  Video,
+  X,
 } from "lucide-react";
 import {
   STATIC_MEDIA_REGISTRY,
-  CATEGORY_LABELS,
   formatBytes,
   type MediaAsset,
   type MediaCategory,
 } from "@/data/media-registry";
 import { uploadMediaApi, type AdminOverview } from "@/lib/api";
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableHead,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
+  AdminDataTable,
+  AdminDetailDrawer,
+  AdminEmptyState,
+  AdminFilterDropdown,
+  AdminPageHeader,
+  AdminSearchInput,
+  AdminTableToolbar,
+} from "@/components/admin";
+
+const MEDIA_CATEGORY_LABEL: Record<MediaCategory, string> = {
+  brand: "Brand & Logo",
+  banner: "Banner Beranda",
+  curated_umkm: "Foto UMKM",
+  video: "Video",
+  upload: "Unggahan Baru",
+};
+
+function isBrandAsset(asset: MediaAsset): boolean {
+  return asset.category === "brand";
+}
+
+function needsDarkThumbnailBg(asset: MediaAsset): boolean {
+  return (
+    asset.id === "brand-logo-light" ||
+    asset.filename.toLowerCase().includes("light")
+  );
+}
 
 export default function MediaLibraryView({
   overview,
@@ -53,79 +58,67 @@ export default function MediaLibraryView({
   overview?: AdminOverview;
 } = {}) {
   void overview;
-  // Session uploads (media uploaded during current user session via uploadMediaApi)
+
   const [sessionUploads, setSessionUploads] = useState<MediaAsset[]>([]);
-
-  // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<MediaCategory | "all">("all");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
-
-  // Selected asset for detail drawer
+  const [selectedCategory, setSelectedCategory] = useState<
+    MediaCategory | "all"
+  >("all");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [selectedAsset, setSelectedAsset] = useState<MediaAsset | null>(null);
 
-  // Upload state
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Copy URL state (track copied asset ID)
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [failedImagePaths, setFailedImagePaths] = useState<
+    Record<string, boolean>
+  >({});
 
-  // Image load error fallback state
-  const [failedImagePaths, setFailedImagePaths] = useState<Record<string, boolean>>({});
+  const allAssets = useMemo(
+    () => [...sessionUploads, ...STATIC_MEDIA_REGISTRY],
+    [sessionUploads],
+  );
 
-  // Combined assets (session uploads at top, followed by static registry)
-  const allAssets = useMemo(() => {
-    return [...sessionUploads, ...STATIC_MEDIA_REGISTRY];
-  }, [sessionUploads]);
+  const totalSizeLabel = useMemo(() => {
+    const bytes = allAssets.reduce((sum, item) => sum + item.sizeBytes, 0);
+    return formatBytes(bytes);
+  }, [allAssets]);
 
-  // Statistics based on real verified assets
-  const stats = useMemo(() => {
-    const totalCount = allAssets.length;
-    const totalBytes = allAssets.reduce((acc, curr) => acc + curr.sizeBytes, 0);
-    const brandCount = allAssets.filter((a) => a.category === "brand").length;
-    const bannerCount = allAssets.filter((a) => a.category === "banner").length;
-    const umkmCount = allAssets.filter((a) => a.category === "curated_umkm").length;
-    const videoCount = allAssets.filter((a) => a.category === "video").length;
-    const sessionUploadCount = sessionUploads.length;
+  const categoryOptions = useMemo(() => {
+    const base = [
+      { value: "all", label: `Semua kategori (${allAssets.length})` },
+      { value: "brand", label: "Brand & Logo" },
+      { value: "banner", label: "Banner Beranda" },
+      { value: "curated_umkm", label: "Foto UMKM" },
+      { value: "video", label: "Video" },
+    ];
+    if (sessionUploads.length > 0) {
+      base.push({
+        value: "upload",
+        label: `Unggahan Baru (${sessionUploads.length})`,
+      });
+    }
+    return base;
+  }, [allAssets.length, sessionUploads.length]);
 
-    return {
-      totalCount,
-      totalBytes: formatBytes(totalBytes),
-      brandAndBannerCount: brandCount + bannerCount,
-      umkmCount,
-      videoCount,
-      sessionUploadCount,
-    };
-  }, [allAssets, sessionUploads]);
-
-  // Filtered assets based on search query and category
   const filteredAssets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return allAssets.filter((asset) => {
-      // Category filter
       if (selectedCategory !== "all" && asset.category !== selectedCategory) {
         return false;
       }
-
-      // Search filter (name, filename, path, description, usageLocation)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = asset.name.toLowerCase().includes(q);
-        const matchesFilename = asset.filename.toLowerCase().includes(q);
-        const matchesPath = asset.path.toLowerCase().includes(q);
-        const matchesDesc = asset.description.toLowerCase().includes(q);
-        const matchesUsage = asset.usageLocation.toLowerCase().includes(q);
-
-        return matchesName || matchesFilename || matchesPath || matchesDesc || matchesUsage;
-      }
-
-      return true;
+      if (!q) return true;
+      return (
+        asset.name.toLowerCase().includes(q) ||
+        asset.filename.toLowerCase().includes(q) ||
+        asset.description.toLowerCase().includes(q)
+      );
     });
   }, [allAssets, selectedCategory, searchQuery]);
 
-  // Handle file upload
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -133,18 +126,17 @@ export default function MediaLibraryView({
     setUploadError(null);
     setUploadSuccess(null);
 
-    // Client-side validation: format check
     const validMimes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
     if (!validMimes.includes(file.type)) {
-      setUploadError("Format file tidak didukung. Pilih berkas JPEG, PNG, WebP, atau GIF.");
+      setUploadError(
+        "Format file tidak didukung. Pilih gambar JPEG, PNG, WebP, atau GIF.",
+      );
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
-    // Client-side validation: max size 5 MB
-    const maxSizeBytes = 5 * 1024 * 1024;
-    if (file.size > maxSizeBytes) {
-      setUploadError("Ukuran file melebihi batas. Maksimal berkas adalah 5 MB.");
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadError("Ukuran berkas melebihi batas maksimal 5 MB.");
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -152,9 +144,8 @@ export default function MediaLibraryView({
     try {
       setIsUploading(true);
       const res = await uploadMediaApi(file);
-
       if (!res.ok || !res.url) {
-        throw new Error(res.error || "Gagal mengunggah file ke backend.");
+        throw new Error(res.error || "Gagal mengunggah berkas.");
       }
 
       const newAsset: MediaAsset = {
@@ -165,81 +156,61 @@ export default function MediaLibraryView({
         category: "upload",
         mimeType: file.type,
         sizeBytes: file.size,
-        description: "Berkas berhasil diunggah pada sesi aktif ini ke penyimpanan server backend.",
-        usageLocation: "Dapat disalin dan digunakan pada CMS Beranda atau formulir profil UMKM",
+        description: "Berkas gambar yang diunggah melalui Media Library.",
+        usageLocation: "Tersedia untuk digunakan pada halaman beranda atau profil UMKM.",
         isStaticRepo: false,
-        uploadedAt: new Date().toLocaleTimeString("id-ID", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        }),
       };
 
       setSessionUploads((prev) => [newAsset, ...prev]);
-      setUploadSuccess(`File "${file.name}" berhasil diunggah! URL: ${res.url}`);
+      setUploadSuccess(`Berkas "${file.name}" berhasil diunggah.`);
       setSelectedAsset(newAsset);
     } catch (err: unknown) {
-      setUploadError(err instanceof Error ? err.message : "Terjadi kesalahan saat mengunggah.");
+      setUploadError(
+        err instanceof Error ? err.message : "Terjadi kendala saat mengunggah.",
+      );
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
-  // Copy URL to clipboard
   async function handleCopyUrl(asset: MediaAsset) {
     try {
       const fullUrl =
         typeof window !== "undefined"
           ? `${window.location.origin}${asset.path}`
           : asset.path;
-
       await navigator.clipboard.writeText(fullUrl);
-      setCopiedId(asset.id);
-      setTimeout(() => setCopiedId(null), 2000);
     } catch {
-      // Fallback if clipboard API fails
-      setCopiedId(asset.id);
-      setTimeout(() => setCopiedId(null), 2000);
+      // Clipboard may be restricted in non-HTTPS environments
     }
+    setCopiedId(asset.id);
+    setTimeout(() => setCopiedId(null), 2000);
   }
 
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || selectedCategory !== "all",
+  );
+
   return (
-    <div className="space-y-6">
-      {/* 1. Header Section */}
-      <section className="rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] p-6 shadow-xs">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#123f32] px-2.5 py-0.5 text-xs font-semibold text-white">
-                <Images className="size-3.5" />
-                <span>Media Library</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#123f32]/20 bg-[#e7efe9] px-2.5 py-0.5 text-xs font-medium text-[#123f32]">
-                <HardDrive className="size-3" />
-                <span>Penyimpanan: Hybrid (Lokal & Terunggah)</span>
-              </span>
-            </div>
-
-            <h1 className="mt-3 text-2xl font-bold tracking-tight text-[#123f32] sm:text-3xl">
-              Katalog & Manajemen Media Platform
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#526059]">
-              Kelola dan pantau seluruh aset visual platform LUMORA: identitas brand, banner CMS
-              Beranda, kurasi portofolio UMKM, video pengenalan, serta berkas yang diunggah secara
-              dinamis melalui backend.
-            </p>
-          </div>
-
-          {/* Quick Upload Action */}
-          <div className="shrink-0">
+    <div className="space-y-4">
+      <AdminPageHeader
+        title="Media Library"
+        description="Kelola aset visual brand, gambar beranda, foto kurasi UMKM, dan berkas unggahan platform."
+        meta={
+          <span className="tabular-nums">
+            {allAssets.length} berkas · {totalSizeLabel}
+          </span>
+        }
+        actions={
+          <>
             <input
               ref={fileInputRef}
               id="admin-media-file-input"
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
               disabled={isUploading}
-              onChange={handleFileUpload}
+              onChange={(e) => void handleFileUpload(e)}
               className="sr-only"
             />
             <button
@@ -247,313 +218,178 @@ export default function MediaLibraryView({
               type="button"
               disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#123f32] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0b3027] disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#123C30] px-4 text-[13px] font-medium text-white transition-colors hover:bg-[#0D2E25] disabled:opacity-60"
             >
-              <Upload className="size-4" />
-              <span>{isUploading ? "Mengunggah ke Server..." : "Unggah Media Baru"}</span>
+              <Upload className="size-4" aria-hidden="true" />
+              <span>{isUploading ? "Mengunggah..." : "Unggah Media"}</span>
             </button>
-          </div>
+          </>
+        }
+      />
+
+      {uploadError ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+        >
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
+            <span>{uploadError}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            aria-label="Tutup pesan kesalahan"
+            className="text-red-700 hover:text-red-900"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
         </div>
+      ) : null}
 
-        {/* Upload feedback alerts */}
-        {uploadError ? (
-          <div className="mt-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{uploadError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUploadError(null)}
-              className="text-red-600 hover:text-red-900"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : null}
-
-        {uploadSuccess ? (
-          <div className="mt-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-            <div className="flex items-center gap-2">
-              <FileCheck2 className="size-4 shrink-0" />
-              <span>{uploadSuccess}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setUploadSuccess(null)}
-              className="text-emerald-600 hover:text-emerald-900"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : null}
-      </section>
-
-      {/* 2. Summary Metric Cards */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Total Assets */}
-        <div className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#526059]">Total Berkas Terdaftar</span>
-            <span className="rounded-lg bg-[#e7efe9] p-2 text-[#123f32]">
-              <Layers className="size-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#123f32]">
-            {stats.totalCount} <span className="text-sm font-normal text-[#526059]">berkas</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#526059]">
-            {stats.sessionUploadCount > 0
-              ? `24 repositori statis + ${stats.sessionUploadCount} sesi aktif`
-              : "24 berkas diverifikasi di repositori"}
-          </p>
+      {uploadSuccess ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-2 rounded-lg border border-[#E3E7E2] bg-white px-4 py-3 text-xs text-[#172720]"
+        >
+          <span className="inline-flex items-center gap-2">
+            <FileCheck2 className="size-4 shrink-0 text-[#123C30]" aria-hidden="true" />
+            <span>{uploadSuccess}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadSuccess(null)}
+            aria-label="Tutup notifikasi"
+            className="text-[#5C6B63] hover:text-[#172720]"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+          </button>
         </div>
+      ) : null}
 
-        {/* Card 2: Total Storage Size */}
-        <div className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#526059]">Estimasi Ukuran Storage</span>
-            <span className="rounded-lg bg-[#b7df68]/40 p-2 text-[#123f32]">
-              <HardDrive className="size-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#123f32]">
-            {stats.totalBytes}
-          </p>
-          <p className="mt-1 text-[11px] text-[#526059]">
-            Akumulasi byte berkas fisik di sistem
-          </p>
-        </div>
-
-        {/* Card 3: Brand & Banner Assets */}
-        <div className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#526059]">Identitas Brand & Banner</span>
-            <span className="rounded-lg bg-[#e7efe9] p-2 text-[#123f32]">
-              <Sparkles className="size-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#123f32]">
-            {stats.brandAndBannerCount}{" "}
-            <span className="text-sm font-normal text-[#526059]">aset</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#526059]">
-            Logo, banner hero, & grafis OpenGraph
-          </p>
-        </div>
-
-        {/* Card 4: Curated UMKM Assets */}
-        <div className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#526059]">Foto Kurasi Cerita UMKM</span>
-            <span className="rounded-lg bg-[#e7efe9] p-2 text-[#123f32]">
-              <Images className="size-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#123f32]">
-            {stats.umkmCount} <span className="text-sm font-normal text-[#526059]">aset</span>
-          </p>
-          <p className="mt-1 text-[11px] text-[#526059]">
-            Galeri gerai, pendiri, & workshop usaha
-          </p>
-        </div>
-      </section>
-
-      {/* 3. Controls Bar: Search, Category Filters, View Switcher */}
-      <section className="rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] p-4 shadow-xs space-y-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          {/* Search Box */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#526059]" />
-            <input
-              id="admin-media-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama berkas, path, atau kegunaan..."
-              className="w-full rounded-xl border border-[#d8d8cf] bg-white py-2 pl-9 pr-9 text-xs text-[#14382f] placeholder:text-[#526059]/70 focus:border-[#123f32] focus:outline-none"
-            />
-            {searchQuery ? (
+      <AdminTableToolbar
+        actions={
+          <div className="flex items-center gap-2">
+            {hasActiveFilters ? (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Bersihkan pencarian"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#526059] hover:text-[#123f32]"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedCategory("all");
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#5C6B63] hover:bg-[#EDF4EE] hover:text-[#172720]"
               >
-                <X className="size-3.5" />
+                <X className="size-3.5" aria-hidden="true" />
+                <span>Reset</span>
               </button>
             ) : null}
-          </div>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center gap-2 self-end md:self-auto">
-            <span className="text-xs font-medium text-[#526059]">Tampilan:</span>
-            <div className="inline-flex rounded-lg border border-[#d8d8cf] bg-white p-0.5">
+            <div
+              role="group"
+              aria-label="Mode tampilan media"
+              className="inline-flex rounded-lg border border-[#E3E7E2] bg-white p-0.5"
+            >
               <button
-                id="admin-media-view-grid"
                 type="button"
                 onClick={() => setViewMode("grid")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                aria-pressed={viewMode === "grid"}
+                aria-label="Tampilan grid"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
                   viewMode === "grid"
-                    ? "bg-[#123f32] text-white"
-                    : "text-[#526059] hover:text-[#123f32]"
+                    ? "bg-[#123C30] text-white"
+                    : "text-[#5C6B63] hover:text-[#172720]"
                 }`}
               >
-                <LayoutGrid className="size-3.5" />
-                <span>Grid Galeri</span>
+                <LayoutGrid className="size-3.5" aria-hidden="true" />
+                <span>Grid</span>
               </button>
               <button
-                id="admin-media-view-table"
                 type="button"
-                onClick={() => setViewMode("table")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  viewMode === "table"
-                    ? "bg-[#123f32] text-white"
-                    : "text-[#526059] hover:text-[#123f32]"
+                onClick={() => setViewMode("list")}
+                aria-pressed={viewMode === "list"}
+                aria-label="Tampilan daftar"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  viewMode === "list"
+                    ? "bg-[#123C30] text-white"
+                    : "text-[#5C6B63] hover:text-[#172720]"
                 }`}
               >
-                <List className="size-3.5" />
-                <span>Tabel Direktori</span>
+                <List className="size-3.5" aria-hidden="true" />
+                <span>Daftar</span>
               </button>
             </div>
           </div>
-        </div>
+        }
+      >
+        <AdminSearchInput
+          id="admin-media-search"
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Cari nama aset atau berkas..."
+        />
 
-        {/* Category Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#e7efe9]">
-          <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium text-[#526059]">
-            <Filter className="size-3" />
-            <span>Kategori:</span>
-          </span>
+        <AdminFilterDropdown
+          id="admin-media-category"
+          label="Filter kategori media"
+          value={selectedCategory}
+          onChange={(next) =>
+            setSelectedCategory(next as MediaCategory | "all")
+          }
+          options={categoryOptions}
+        />
+      </AdminTableToolbar>
 
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("all")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              selectedCategory === "all"
-                ? "bg-[#123f32] text-white"
-                : "border border-[#d8d8cf] bg-white text-[#526059] hover:bg-[#e7efe9] hover:text-[#123f32]"
-            }`}
-          >
-            Semua Media ({allAssets.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("brand")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              selectedCategory === "brand"
-                ? "bg-[#123f32] text-white"
-                : "border border-[#d8d8cf] bg-white text-[#526059] hover:bg-[#e7efe9] hover:text-[#123f32]"
-            }`}
-          >
-            Brand & Identitas ({allAssets.filter((a) => a.category === "brand").length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("banner")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              selectedCategory === "banner"
-                ? "bg-[#123f32] text-white"
-                : "border border-[#d8d8cf] bg-white text-[#526059] hover:bg-[#e7efe9] hover:text-[#123f32]"
-            }`}
-          >
-            CMS Beranda & Banner ({allAssets.filter((a) => a.category === "banner").length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("curated_umkm")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              selectedCategory === "curated_umkm"
-                ? "bg-[#123f32] text-white"
-                : "border border-[#d8d8cf] bg-white text-[#526059] hover:bg-[#e7efe9] hover:text-[#123f32]"
-            }`}
-          >
-            Kurasi UMKM ({allAssets.filter((a) => a.category === "curated_umkm").length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("video")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              selectedCategory === "video"
-                ? "bg-[#123f32] text-white"
-                : "border border-[#d8d8cf] bg-white text-[#526059] hover:bg-[#e7efe9] hover:text-[#123f32]"
-            }`}
-          >
-            Media Video ({allAssets.filter((a) => a.category === "video").length})
-          </button>
-
-          {sessionUploads.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setSelectedCategory("upload")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                selectedCategory === "upload"
-                  ? "bg-[#123f32] text-white"
-                  : "border border-[#b7df68] bg-[#f2f9e6] text-[#123f32] hover:bg-[#b7df68]/40"
-              }`}
-            >
-              Unggahan Sesi Ini ({sessionUploads.length})
-            </button>
-          ) : null}
-        </div>
-      </section>
-
-      {/* 4. Main Media Showcase (Grid View or Table View) */}
       {filteredAssets.length === 0 ? (
-        <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#d8d8cf] bg-[#fbfaf6] p-12 text-center">
-          <div className="flex size-12 items-center justify-center rounded-full bg-[#e7efe9] text-[#123f32]">
-            <Search className="size-6" />
-          </div>
-          <h3 className="mt-4 text-base font-bold text-[#123f32]">
-            Tidak ada media yang cocok
-          </h3>
-          <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-[#526059]">
-            Tidak ditemukan berkas media untuk pencarian &quot;{searchQuery}&quot; pada kategori yang
-            dipilih.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery("");
-              setSelectedCategory("all");
-            }}
-            className="mt-4 rounded-xl border border-[#d8d8cf] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#123f32] hover:bg-[#e7efe9]"
-          >
-            Reset Pencarian & Filter
-          </button>
+        <section className="rounded-lg border border-[#E3E7E2] bg-white">
+          <AdminEmptyState
+            icon={Images}
+            title="Tidak ada berkas media yang cocok"
+            description="Sesuaikan kata kunci pencarian atau pilih kategori media lain."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedCategory("all");
+                }}
+                className="inline-flex h-9 items-center rounded-lg border border-[#E3E7E2] bg-white px-3.5 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE]"
+              >
+                Reset filter
+              </button>
+            }
+          />
         </section>
       ) : viewMode === "grid" ? (
-        /* GRID VIEW */
-        <section className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredAssets.map((asset) => {
             const isVideo = asset.mimeType.startsWith("video/");
+            const isLogo = isBrandAsset(asset);
+            const darkBg = needsDarkThumbnailBg(asset);
             const isCopied = copiedId === asset.id;
-            const categoryInfo = CATEGORY_LABELS[asset.category];
             const hasFailed = failedImagePaths[asset.path];
 
             return (
-              <div
+              <article
                 key={asset.id}
-                className="group flex flex-col justify-between overflow-hidden rounded-xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-xs transition-shadow hover:shadow-md"
+                className="flex flex-col overflow-hidden rounded-lg border border-[#E3E7E2] bg-white"
               >
-                {/* Media Preview Box */}
-                <div
+                <button
+                  type="button"
                   onClick={() => setSelectedAsset(asset)}
-                  className="relative aspect-4/3 cursor-pointer overflow-hidden bg-[#f0ede4] border-b border-[#d8d8cf]"
+                  className={`relative block aspect-16/10 w-full overflow-hidden border-b border-[#E3E7E2] text-left focus-visible:outline-2 focus-visible:outline-[#123C30] ${
+                    isVideo || darkBg ? "bg-[#123C30]" : "bg-[#F7F8F5]"
+                  }`}
+                  aria-label={`Lihat detail ${asset.name}`}
                 >
                   {isVideo ? (
-                    <div className="relative flex size-full items-center justify-center bg-[#123f32] text-white">
-                      <Video className="size-10 text-[#b7df68]" />
-                      <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-mono font-medium text-white">
-                        MP4 Video
+                    <div className="flex size-full flex-col items-center justify-center gap-1.5 text-white">
+                      <Video className="size-7 text-[#AEDB70]" aria-hidden="true" />
+                      <span className="text-[11px] font-medium text-white/80">
+                        Video MP4
                       </span>
                     </div>
                   ) : hasFailed ? (
-                    <div className="flex size-full items-center justify-center p-3 text-center text-xs text-[#526059]">
+                    <div className="flex size-full items-center justify-center p-3 text-center text-xs text-[#5C6B63]">
                       Pratinjau tidak tersedia
                     </div>
                   ) : (
@@ -562,337 +398,296 @@ export default function MediaLibraryView({
                       alt={asset.name}
                       fill
                       unoptimized
-                      sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
-                      className="object-cover transition-transform duration-300 group-hover:scale-105"
+                      sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                      className={
+                        isLogo
+                          ? "object-contain p-5"
+                          : "object-cover"
+                      }
                       onError={() =>
-                        setFailedImagePaths((prev) => ({ ...prev, [asset.path]: true }))
+                        setFailedImagePaths((prev) => ({
+                          ...prev,
+                          [asset.path]: true,
+                        }))
                       }
                     />
                   )}
+                </button>
 
-                  {/* Category Pill Tag */}
-                  <div className="absolute left-2.5 top-2.5">
-                    <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold shadow-xs ${categoryInfo.tone}`}
-                    >
-                      {categoryInfo.label}
-                    </span>
-                  </div>
-
-                  {/* File Size Badge */}
-                  <div className="absolute bottom-2.5 right-2.5">
-                    <span className="inline-flex rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-mono font-medium text-white">
-                      {formatBytes(asset.sizeBytes)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Card Content Info */}
                 <div className="flex flex-1 flex-col p-3.5">
-                  <h4
-                    onClick={() => setSelectedAsset(asset)}
-                    className="cursor-pointer text-xs font-bold text-[#123f32] line-clamp-1 hover:underline"
+                  <h3
+                    className="truncate text-[13px] font-medium text-[#172720]"
                     title={asset.name}
                   >
                     {asset.name}
-                  </h4>
-                  <p className="mt-1 font-mono text-[11px] text-[#526059] truncate" title={asset.filename}>
-                    {asset.filename}
-                  </p>
-                  <p className="mt-2 text-[11px] leading-relaxed text-[#526059] line-clamp-2">
-                    {asset.description}
+                  </h3>
+                  <p className="mt-0.5 truncate text-xs text-[#5C6B63]">
+                    {MEDIA_CATEGORY_LABEL[asset.category]} ·{" "}
+                    <span className="tabular-nums">
+                      {formatBytes(asset.sizeBytes)}
+                    </span>
                   </p>
 
-                  {/* Actions Bar */}
-                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#e7efe9] pt-3">
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E3E7E2] pt-2.5">
                     <button
-                      id={`admin-media-copy-${asset.id}`}
                       type="button"
-                      onClick={() => handleCopyUrl(asset)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        isCopied
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                          : "border-[#d8d8cf] bg-white text-[#123f32] hover:bg-[#e7efe9]"
-                      }`}
+                      onClick={() => void handleCopyUrl(asset)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#E3E7E2] bg-white px-2.5 text-xs font-medium text-[#172720] transition-colors hover:bg-[#EDF4EE]"
                     >
-                      {isCopied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
-                      <span>{isCopied ? "Tersalin!" : "Salin URL"}</span>
+                      {isCopied ? (
+                        <Check
+                          className="size-3 text-[#123C30]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Copy className="size-3 text-[#5C6B63]" aria-hidden="true" />
+                      )}
+                      <span>{isCopied ? "Tersalin" : "Salin URL"}</span>
                     </button>
 
                     <button
-                      id={`admin-media-detail-${asset.id}`}
                       type="button"
                       onClick={() => setSelectedAsset(asset)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#e7efe9] px-2.5 py-1 text-[11px] font-semibold text-[#123f32] transition-colors hover:bg-[#123f32] hover:text-white"
+                      className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-[#123C30] transition-colors hover:bg-[#EDF4EE]"
                     >
-                      <span>Detail</span>
+                      Detail
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </section>
       ) : (
-        /* TABLE VIEW */
-        <section className="overflow-hidden rounded-2xl border border-[#d8d8cf] bg-[#fbfaf6] shadow-xs">
-          <Table>
-            <TableHeader className="bg-[#f5f2e9]/80">
-              <TableRow className="border-b border-[#d8d8cf] hover:bg-transparent">
-                <TableHead className="w-16 text-center text-xs font-bold text-[#123f32]">
+        <AdminDataTable>
+          <table className="w-full min-w-[660px] text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[#E3E7E2] bg-[#F7F8F5]/70 text-[11px] font-medium uppercase tracking-wider text-[#5C6B63]">
+                <th scope="col" className="w-20 py-3 pl-5 pr-2">
                   Pratinjau
-                </TableHead>
-                <TableHead className="text-xs font-bold text-[#123f32]">
-                  Nama & Berkas
-                </TableHead>
-                <TableHead className="text-xs font-bold text-[#123f32]">
+                </th>
+                <th scope="col" className="px-3 py-3">
+                  Nama Berkas
+                </th>
+                <th scope="col" className="px-3 py-3">
                   Kategori
-                </TableHead>
-                <TableHead className="text-xs font-bold text-[#123f32]">
-                  Tipe File
-                </TableHead>
-                <TableHead className="text-xs font-bold text-[#123f32]">
+                </th>
+                <th scope="col" className="px-3 py-3">
+                  Format
+                </th>
+                <th scope="col" className="px-3 py-3">
                   Ukuran
-                </TableHead>
-                <TableHead className="text-xs font-bold text-[#123f32]">
-                  Lokasi / Path
-                </TableHead>
-                <TableHead className="w-32 text-right text-xs font-bold text-[#123f32]">
+                </th>
+                <th scope="col" className="py-3 pl-3 pr-5 text-right">
                   Aksi
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E3E7E2]">
               {filteredAssets.map((asset) => {
                 const isVideo = asset.mimeType.startsWith("video/");
+                const isLogo = isBrandAsset(asset);
+                const darkBg = needsDarkThumbnailBg(asset);
                 const isCopied = copiedId === asset.id;
-                const categoryInfo = CATEGORY_LABELS[asset.category];
 
                 return (
-                  <TableRow
+                  <tr
                     key={asset.id}
-                    className="border-b border-[#d8d8cf]/70 hover:bg-[#e7efe9]/40 transition-colors"
+                    className="transition-colors hover:bg-[#F7F8F5]/70"
                   >
-                    {/* Thumbnail Column */}
-                    <TableCell className="p-2 text-center">
-                      <div
+                    <td className="py-2.5 pl-5 pr-2">
+                      <button
+                        type="button"
                         onClick={() => setSelectedAsset(asset)}
-                        className="relative mx-auto size-11 cursor-pointer overflow-hidden rounded-lg border border-[#d8d8cf] bg-[#f0ede4]"
+                        aria-label={`Pratinjau ${asset.name}`}
+                        className={`relative block h-10 w-14 overflow-hidden rounded-md border border-[#E3E7E2] ${
+                          isVideo || darkBg ? "bg-[#123C30]" : "bg-[#F7F8F5]"
+                        }`}
                       >
                         {isVideo ? (
-                          <div className="flex size-full items-center justify-center bg-[#123f32] text-[#b7df68]">
-                            <Video className="size-5" />
-                          </div>
+                          <span className="flex size-full items-center justify-center text-[#AEDB70]">
+                            <Video className="size-4" aria-hidden="true" />
+                          </span>
                         ) : (
                           <Image
                             src={asset.path}
                             alt={asset.name}
                             fill
                             unoptimized
-                            sizes="44px"
-                            className="object-cover"
+                            sizes="56px"
+                            className={
+                              isLogo ? "object-contain p-1.5" : "object-cover"
+                            }
                           />
                         )}
-                      </div>
-                    </TableCell>
-
-                    {/* Name & Filename */}
-                    <TableCell>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedAsset(asset)}
-                        className="text-left font-bold text-[#123f32] text-xs hover:underline block"
-                      >
-                        {asset.name}
                       </button>
-                      <span className="font-mono text-[10px] text-[#526059] block">
-                        {asset.filename}
-                      </span>
-                    </TableCell>
-
-                    {/* Category */}
-                    <TableCell>
-                      <Badge className={`text-[10px] font-semibold border-none ${categoryInfo.tone}`}>
-                        {categoryInfo.label}
-                      </Badge>
-                    </TableCell>
-
-                    {/* MIME Type */}
-                    <TableCell className="font-mono text-[11px] text-[#526059]">
-                      {asset.mimeType}
-                    </TableCell>
-
-                    {/* Size */}
-                    <TableCell className="font-mono text-xs text-[#123f32] font-medium">
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <p className="font-medium text-[#172720]">{asset.name}</p>
+                      <p className="text-xs text-[#5C6B63]">{asset.filename}</p>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-[#172720]">
+                      {MEDIA_CATEGORY_LABEL[asset.category]}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs uppercase text-[#5C6B63]">
+                      {asset.mimeType.split("/")[1] || asset.mimeType}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-[#5C6B63]">
                       {formatBytes(asset.sizeBytes)}
-                    </TableCell>
-
-                    {/* Path */}
-                    <TableCell className="max-w-[200px]">
-                      <span className="font-mono text-[11px] text-[#526059] truncate block" title={asset.path}>
-                        {asset.path}
-                      </span>
-                    </TableCell>
-
-                    {/* Actions */}
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+                    </td>
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleCopyUrl(asset)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                            isCopied
-                              ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                              : "border-[#d8d8cf] bg-white text-[#123f32] hover:bg-[#e7efe9]"
-                          }`}
-                          title="Salin URL"
+                          onClick={() => void handleCopyUrl(asset)}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E3E7E2] bg-white px-2.5 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE]"
                         >
-                          {isCopied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
+                          {isCopied ? (
+                            <Check className="size-3.5 text-[#123C30]" aria-hidden="true" />
+                          ) : (
+                            <Copy className="size-3.5 text-[#5C6B63]" aria-hidden="true" />
+                          )}
+                          <span>{isCopied ? "Tersalin" : "Salin URL"}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setSelectedAsset(asset)}
-                          className="rounded-lg bg-[#e7efe9] px-2.5 py-1 text-[11px] font-semibold text-[#123f32] hover:bg-[#123f32] hover:text-white transition-colors"
+                          className="inline-flex h-8 items-center rounded-md border border-[#E3E7E2] bg-white px-2.5 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE]"
                         >
                           Detail
                         </button>
                       </div>
-                    </TableCell>
-                  </TableRow>
+                    </td>
+                  </tr>
                 );
               })}
-            </TableBody>
-          </Table>
-        </section>
+            </tbody>
+          </table>
+        </AdminDataTable>
       )}
 
-      {/* 5. Detail Inspection Modal (Centered Dialog) */}
-      <Dialog open={Boolean(selectedAsset)} onOpenChange={(open) => !open && setSelectedAsset(null)}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto bg-[#fbfaf6] border border-[#d8d8cf] rounded-2xl p-6">
-          {selectedAsset ? (
-            <div className="space-y-6">
-              <DialogHeader className="text-left pr-8">
-                <div className="flex items-center gap-2">
-                  <Badge className={`text-xs font-semibold border-none ${CATEGORY_LABELS[selectedAsset.category].tone}`}>
-                    {CATEGORY_LABELS[selectedAsset.category].label}
-                  </Badge>
-                  <span className="text-xs font-mono text-[#526059]">
-                    {selectedAsset.isStaticRepo ? "Repositori Statis (public/)" : "Backend Disk (uploads/)"}
-                  </span>
-                </div>
-                <DialogTitle className="text-xl font-bold text-[#123f32] pt-2">
-                  {selectedAsset.name}
-                </DialogTitle>
-                <DialogDescription className="text-xs text-[#526059]">
-                  {selectedAsset.description}
-                </DialogDescription>
-              </DialogHeader>
-
-              {/* Media Full Preview */}
-              <div className="overflow-hidden rounded-xl border border-[#d8d8cf] bg-[#f0ede4]">
-                {selectedAsset.mimeType.startsWith("video/") ? (
-                  <video
+      <AdminDetailDrawer
+        open={Boolean(selectedAsset)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedAsset(null);
+        }}
+        title={selectedAsset?.name || "Detail Media"}
+        description={
+          selectedAsset
+            ? `${MEDIA_CATEGORY_LABEL[selectedAsset.category]} · ${formatBytes(selectedAsset.sizeBytes)}`
+            : undefined
+        }
+        headerActions={
+          selectedAsset ? (
+            <a
+              href={selectedAsset.path}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-[#E3E7E2] bg-white px-2.5 text-xs font-medium text-[#172720] hover:bg-[#EDF4EE]"
+            >
+              <span>Buka</span>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          ) : null
+        }
+      >
+        {selectedAsset ? (
+          <div className="space-y-5 text-sm">
+            <div
+              className={`overflow-hidden rounded-lg border border-[#E3E7E2] ${
+                selectedAsset.mimeType.startsWith("video/") ||
+                needsDarkThumbnailBg(selectedAsset)
+                  ? "bg-[#123C30]"
+                  : "bg-[#F7F8F5]"
+              }`}
+            >
+              {selectedAsset.mimeType.startsWith("video/") ? (
+                <video
+                  src={selectedAsset.path}
+                  controls
+                  className="max-h-72 w-full bg-black object-contain"
+                />
+              ) : (
+                <div className="relative aspect-16/10 w-full">
+                  <Image
                     src={selectedAsset.path}
-                    controls
-                    className="w-full max-h-72 bg-black object-contain"
+                    alt={selectedAsset.name}
+                    fill
+                    unoptimized
+                    sizes="(min-width: 640px) 600px, 100vw"
+                    className="object-contain p-4"
                   />
-                ) : (
-                  <div className="relative aspect-16/10 w-full">
-                    <Image
-                      src={selectedAsset.path}
-                      alt={selectedAsset.name}
-                      fill
-                      unoptimized
-                      className="object-contain p-2"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Technical Specifications Grid */}
-              <div className="space-y-3 rounded-xl border border-[#d8d8cf] bg-white p-4 text-xs">
-                <h4 className="font-bold text-[#123f32] flex items-center gap-1.5">
-                  <Info className="size-3.5 text-[#123f32]" />
-                  <span>Spesifikasi Berkas</span>
-                </h4>
-
-                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#e7efe9]">
-                  <div>
-                    <span className="text-[11px] text-[#526059]">Nama Berkas:</span>
-                    <p className="font-mono font-medium text-[#123f32] break-all">{selectedAsset.filename}</p>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-[#526059]">Ukuran Fisik:</span>
-                    <p className="font-mono font-medium text-[#123f32]">
-                      {formatBytes(selectedAsset.sizeBytes)} ({selectedAsset.sizeBytes.toLocaleString("id-ID")} byte)
-                    </p>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-[#526059]">Format / MIME:</span>
-                    <p className="font-mono font-medium text-[#123f32]">{selectedAsset.mimeType}</p>
-                  </div>
-                  <div>
-                    <span className="text-[11px] text-[#526059]">Tipe Penyimpanan:</span>
-                    <p className="font-medium text-[#123f32]">
-                      {selectedAsset.isStaticRepo ? "Public Assets" : "Backend Storage"}
-                    </p>
-                  </div>
                 </div>
-
-                <div className="pt-2 border-t border-[#e7efe9]">
-                  <span className="text-[11px] text-[#526059]">URL / Path Publik:</span>
-                  <div className="mt-1 flex items-center gap-2 rounded-lg border border-[#d8d8cf] bg-[#fbfaf6] p-2">
-                    <code className="flex-1 font-mono text-[11px] text-[#123f32] break-all">
-                      {selectedAsset.path}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyUrl(selectedAsset)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#123f32] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0b3027]"
-                    >
-                      {copiedId === selectedAsset.id ? <Check className="size-3" /> : <Copy className="size-3" />}
-                      <span>{copiedId === selectedAsset.id ? "Tersalin" : "Salin"}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#e7efe9]">
-                  <span className="text-[11px] text-[#526059]">Rekomendasi Pemakaian di CMS:</span>
-                  <p className="mt-1 text-[#123f32] font-medium leading-relaxed">
-                    {selectedAsset.usageLocation}
-                  </p>
-                </div>
-              </div>
-
-              {/* Policy & Safety Notice */}
-              <div className="rounded-xl border border-[#d8d8cf] bg-[#f5f2e9] p-4 text-xs text-[#526059] space-y-2">
-                <div className="flex items-center gap-1.5 font-bold text-[#123f32]">
-                  <ShieldCheck className="size-4 text-[#123f32]" />
-                  <span>Kebijakan Keamanan Berkas LUMORA</span>
-                </div>
-                <p className="leading-relaxed text-[11px]">
-                  {selectedAsset.isStaticRepo
-                    ? "Berkas ini merupakan aset inti repositori platform LUMORA. Berkas dilindungi dari penghapusan demi menjaga integritas antarmuka website."
-                    : "Berkas ini diunggah ke backend storage. Penghapusan file server secara sepihak tidak diizinkan tanpa verifikasi referensi profil UMKM untuk mencegah broken image."}
-                </p>
-              </div>
-
-              {/* External open action */}
-              <div className="flex gap-2 pt-2">
-                <a
-                  href={selectedAsset.path}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#d8d8cf] bg-white px-4 py-2.5 text-xs font-semibold text-[#123f32] hover:bg-[#e7efe9] transition-colors"
-                >
-                  <ExternalLink className="size-3.5" />
-                  <span>Buka Berkas di Tab Baru</span>
-                </a>
-              </div>
+              )}
             </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+
+            <p className="text-[13px] leading-relaxed text-[#5C6B63]">
+              {selectedAsset.description}
+            </p>
+
+            <dl className="divide-y divide-[#E3E7E2] rounded-lg border border-[#E3E7E2] bg-white text-xs">
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-[#5C6B63]">Nama Berkas</dt>
+                <dd className="truncate font-medium text-[#172720]">
+                  {selectedAsset.filename}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-[#5C6B63]">Format</dt>
+                <dd className="font-medium text-[#172720]">
+                  {selectedAsset.mimeType}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <dt className="text-[#5C6B63]">Ukuran</dt>
+                <dd className="font-medium tabular-nums text-[#172720]">
+                  {formatBytes(selectedAsset.sizeBytes)}
+                </dd>
+              </div>
+              <div className="px-4 py-3">
+                <dt className="text-[#5C6B63]">URL Aset</dt>
+                <dd className="mt-1.5 flex items-center gap-2">
+                  <span className="flex-1 truncate rounded-md border border-[#E3E7E2] bg-[#F7F8F5] px-2.5 py-1.5 text-xs text-[#172720]">
+                    {selectedAsset.path}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyUrl(selectedAsset)}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-[#123C30] px-3 text-xs font-medium text-white hover:bg-[#0D2E25]"
+                  >
+                    {copiedId === selectedAsset.id ? (
+                      <Check className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {copiedId === selectedAsset.id ? "Tersalin" : "Salin"}
+                    </span>
+                  </button>
+                </dd>
+              </div>
+              <div className="px-4 py-3">
+                <dt className="text-[#5C6B63]">Penggunaan</dt>
+                <dd className="mt-1 leading-relaxed text-[#172720]">
+                  {selectedAsset.usageLocation}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-[#E3E7E2] bg-[#F7F8F5] p-3.5 text-xs text-[#5C6B63]">
+              <ShieldCheck
+                className="mt-0.5 size-4 shrink-0 text-[#123C30]"
+                aria-hidden="true"
+              />
+              <p className="leading-relaxed">
+                {selectedAsset.isStaticRepo
+                  ? "Aset brand inti dilindungi dari penghapusan agar tampilan antarmuka publik tetap terjaga."
+                  : "Berkas unggahan tidak dapat dihapus langsung dari halaman ini guna mencegah tautan gambar terputus pada profil UMKM."}
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </AdminDetailDrawer>
     </div>
   );
 }
