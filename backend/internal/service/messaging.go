@@ -43,12 +43,13 @@ func resolveBusinessOwner(ctx context.Context, db CollabDB, businessID, business
 		arg = businessSlug
 	}
 
-	err := db.QueryRow(ctx, `
+	query := `
 		SELECT b.id::text, b.slug, b.name, b.category, b.location,
 		       COALESCE(b.logo, ''), COALESCE(b.cover_image, ''),
 		       b.owner_name, b.owner_role, b.owner_user_id::text
 		FROM businesses b
-		WHERE ` + whereClause + ` AND b.status = 'published'`, arg).Scan(
+		WHERE ` + whereClause + ` AND b.status = 'published'`
+	err := db.QueryRow(ctx, query, arg).Scan(
 		&target.ID, &target.Slug, &target.Name, &target.Category, &target.Location,
 		&target.Logo, &target.CoverImage, &target.OwnerName, &target.OwnerRole, &ownerUserID,
 	)
@@ -421,7 +422,8 @@ func (s *CollaborationService) getConversationByID(ctx context.Context, userID, 
 	if !isValidUUID(convID) {
 		return domain.Conversation{}, domain.ErrNotFound
 	}
-	row := s.db.QueryRow(ctx, conversationSelectBase + ` WHERE c.id = $2::uuid`, userID, convID)
+	query := conversationSelectBase + ` WHERE c.id = $2::uuid`
+	row := s.db.QueryRow(ctx, query, userID, convID)
 	conv, err := scanConversationRow(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Conversation{}, domain.ErrNotFound

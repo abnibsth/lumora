@@ -45,7 +45,7 @@ func newAnalyticsTestRouter(svc AnalyticsSvc, auth *fakeAuthService) *gin.Engine
 	v1 := router.Group("/api/v1")
 	h := NewAnalyticsHandler(svc)
 
-	v1.GET("/businesses/:id/analytics", middleware.RequireSession(), middleware.RequireUMKM(), h.GetAnalytics)
+	v1.GET("/businesses/:slug/analytics", middleware.RequireSession(), middleware.RequireUMKM(), h.GetAnalytics)
 	v1.POST("/businesses/:id/events", h.RecordEvent)
 	return router
 }

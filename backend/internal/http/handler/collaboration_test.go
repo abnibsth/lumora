@@ -200,13 +200,14 @@ func TestMessagingHandlersAuthAndPermissions(t *testing.T) {
 				if sender.ID != partner.ID {
 					t.Fatalf("expected authenticated sender %s, got %s", partner.ID, sender.ID)
 				}
-				return domain.Conversation{
+				conv := domain.Conversation{
 					ID:           "conv-1",
 					BusinessID:   "biz-1",
 					BusinessName: "Arunika Bakery",
 					CreatedAt:    now,
 					UpdatedAt:    now,
-				}, domain.Message{
+				}
+				msg := domain.Message{
 					ID:             "msg-1",
 					ConversationID: "conv-1",
 					SenderID:       sender.ID,
@@ -214,7 +215,8 @@ func TestMessagingHandlersAuthAndPermissions(t *testing.T) {
 					Content:        in.Content,
 					MessageType:    domain.MessageTypeText,
 					CreatedAt:      now,
-				}, nil
+				}
+				return conv, msg, nil
 			},
 		}
 		r := newTestMessagingRouter(svc, partner)
