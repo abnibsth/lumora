@@ -451,7 +451,7 @@ func seedAnalyticsEvents(ctx context.Context, tx pgx.Tx, bizID, slug string, dai
 			views = 1
 		}
 
-		impressions := views*3 + (daysAgo % 3)
+		impressions := views*3 + daysAgo%3
 
 		// Catalog impressions
 		for i := 0; i < impressions; i++ {
