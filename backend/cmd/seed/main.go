@@ -551,7 +551,7 @@ func seedCollaborationsAndInbox(ctx context.Context, tx pgx.Tx, userIDs, busines
 	err = tx.QueryRow(ctx, `
 		INSERT INTO conversations (collaboration_request_id, business_id, partner_user_id, umkm_user_id, created_at, updated_at)
 		VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6)
-		RETURNING id::text`, req1ID, kopiBiz, mitraMain, umkmMain, t1Accepted, now.Add(-6 * time.Hour)).Scan(&conv1ID)
+		RETURNING id::text`, req1ID, kopiBiz, mitraMain, umkmMain, t1Accepted, now.Add(-6*time.Hour)).Scan(&conv1ID)
 	if err != nil {
 		logging.Fatal("insert seed conversation 1 failed", "err", err)
 	}
@@ -573,10 +573,10 @@ func seedCollaborationsAndInbox(ctx context.Context, tx pgx.Tx, userIDs, busines
 			($1::uuid, $3::uuid, 'Bisa sekali, hari Kamis pukul 14.00 di kedai utama kami sangat cocok. Sekalian kami siapkan sampel menu kopi literan untuk ditinjau tim distribusi.', $6),
 			($1::uuid, $2::uuid, 'Siap Pak Raka, jadwal Kamis pukul 14.00 sudah kami catat. Sampai bertemu di kedai!', $7)`,
 		conv1ID, mitraMain, umkmMain,
-		t1Accepted.Add(30 * time.Minute),
-		t1Accepted.Add(4 * time.Hour),
-		now.Add(-18 * time.Hour),
-		now.Add(-6 * time.Hour),
+		t1Accepted.Add(30*time.Minute),
+		t1Accepted.Add(4*time.Hour),
+		now.Add(-18*time.Hour),
+		now.Add(-6*time.Hour),
 	)
 
 	// 2. Pending Collaboration Request (Karya Ventura Lokal -> Kopi Ruang Senja) — ready to accept live during demo
@@ -655,7 +655,7 @@ func seedCollaborationsAndInbox(ctx context.Context, tx pgx.Tx, userIDs, busines
 			($1::uuid, $2::uuid, $3, 'Pesan Baru dari Budi Santoso', 'Siap Pak Raka, jadwal Kamis pukul 14.00 sudah kami catat. Sampai bertemu di kedai!', $4, $5, $6),
 			($2::uuid, $1::uuid, $7, 'Kolaborasi Sedang Berjalan', 'Tahap uji coba pasokan dengan Kopi Ruang Senja telah aktif dan percakapan Inbox terbuka.', $4, $5, $8)`,
 		umkmMain, mitraMain,
-		domain.NotifTypeNewMessage, domain.NotifTargetConversation, conv1ID, now.Add(-6 * time.Hour),
+		domain.NotifTypeNewMessage, domain.NotifTargetConversation, conv1ID, now.Add(-6*time.Hour),
 		domain.NotifTypeCollabStarted, t1Started,
 	)
 }
