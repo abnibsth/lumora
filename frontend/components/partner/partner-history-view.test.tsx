@@ -39,6 +39,7 @@ const mitraUser: User = {
   name: "Budi Santoso",
   email: "mitra@lumora.id",
   role: "mitra",
+  createdAt: "2026-01-01T00:00:00Z",
   emailVerified: true,
 };
 
@@ -47,6 +48,7 @@ const umkmUser: User = {
   name: "Raka Pradana",
   email: "raka@arunika.id",
   role: "umkm",
+  createdAt: "2026-01-01T00:00:00Z",
   emailVerified: true,
 };
 

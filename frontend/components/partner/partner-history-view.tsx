@@ -52,7 +52,10 @@ import type {
   CollaborationHistoryStats,
   CollaborationRequest,
 } from "@/types/collaboration";
-import { MASTER_TAXONOMY_LIST } from "@/types/partner";
+import {
+  MASTER_TAXONOMY_LIST,
+  MASTER_TAXONOMY_REGISTRY,
+} from "@/types/partner";
 import type { User } from "@/types/user";
 import {
   HISTORY_STATUS_META,
@@ -79,9 +82,9 @@ const PAGE_SIZE = 10;
 
 export const PARTNERSHIP_TYPE_FILTER_OPTIONS: AdminFilterOption[] = [
   { value: "Semua", label: "Semua jenis kemitraan" },
-  ...MASTER_TAXONOMY_LIST.map((item) => ({
-    value: item.id,
-    label: item.partnerSeekLabel,
+  ...MASTER_TAXONOMY_LIST.map((id) => ({
+    value: id,
+    label: MASTER_TAXONOMY_REGISTRY[id].partnerSeekLabel,
   })),
 ];
 
