@@ -23,6 +23,7 @@ type stubCollabService struct {
 	blockFn       func(ctx context.Context, userID, convID string, blocked bool) (domain.Conversation, error)
 	reportFn      func(ctx context.Context, userID, convID string, in domain.ReportConversationInput) error
 	unreadFn      func(ctx context.Context, userID string) (domain.InboxUnreadSummary, error)
+	ensureConvFn  func(ctx context.Context, userID, reqID string) (string, error)
 }
 
 func (s *stubCollabService) CreateRequest(context.Context, domain.User, domain.CreateCollaborationRequestInput) (domain.CollaborationRequest, error) {
@@ -48,6 +49,12 @@ func (s *stubCollabService) RejectRequest(context.Context, string, string, strin
 }
 func (s *stubCollabService) WithdrawRequest(context.Context, string, string) (domain.CollaborationRequest, error) {
 	return domain.CollaborationRequest{}, nil
+}
+func (s *stubCollabService) EnsureCollaborationConversation(ctx context.Context, userID, reqID string) (string, error) {
+	if s.ensureConvFn != nil {
+		return s.ensureConvFn(ctx, userID, reqID)
+	}
+	return "conv-ensured-1", nil
 }
 func (s *stubCollabService) StartPartnership(context.Context, string, string) (domain.CollaborationRequest, error) {
 	return domain.CollaborationRequest{}, nil
@@ -139,6 +146,7 @@ func newTestMessagingRouter(svc CollabService, user *domain.User) *gin.Engine {
 	v1.POST("/inbox/conversations/:id/messages", middleware.RequireSession(), h.SendMessage)
 	v1.DELETE("/inbox/conversations/:id/block", middleware.RequireSession(), h.UnblockConversation)
 	v1.POST("/inbox/conversations/:id/report", middleware.RequireSession(), h.ReportConversation)
+	v1.POST("/collaborations/:id/conversation", middleware.RequireSession(), h.EnsureConversation)
 	return r
 }
 
@@ -245,6 +253,33 @@ func TestMessagingHandlersAuthAndPermissions(t *testing.T) {
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("expected 403, got %d", w.Code)
+		}
+	})
+
+	t.Run("authorized participant ensures conversation for pending request", func(t *testing.T) {
+		svc := &stubCollabService{
+			ensureConvFn: func(_ context.Context, userID, reqID string) (string, error) {
+				if userID != umkm.ID || reqID != "req-1" {
+					t.Fatalf("unexpected args user=%s req=%s", userID, reqID)
+				}
+				return "conv-shared-1", nil
+			},
+		}
+		r := newTestMessagingRouter(svc, umkm)
+		w := httptest.NewRecorder()
+		req := withSessionCookie(httptest.NewRequest(http.MethodPost, "/api/v1/collaborations/req-1/conversation", nil))
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+		}
+		var payload struct {
+			ConversationID string `json:"conversationId"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("unmarshal response: %v", err)
+		}
+		if payload.ConversationID != "conv-shared-1" {
+			t.Fatalf("expected conv-shared-1, got %s", payload.ConversationID)
 		}
 	})
 }

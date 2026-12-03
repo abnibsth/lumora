@@ -840,6 +840,64 @@ func (s *CollaborationService) ReportConversation(ctx context.Context, userID, c
 	return nil
 }
 
+// EnsureCollaborationConversation locates or creates the unique shared conversation
+// for a collaboration request without mutating the request's approval status.
+// Only the sender or receiver of the request may call this method.
+func (s *CollaborationService) EnsureCollaborationConversation(ctx context.Context, userID, requestID string) (string, error) {
+	if !isValidUUID(requestID) {
+		return "", domain.ErrNotFound
+	}
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var senderID, receiverID, senderRole, title string
+	var bizID, existingConvID *string
+	err = tx.QueryRow(ctx, `
+		SELECT sender_user_id::text, receiver_user_id::text, sender_role, business_id::text, conversation_id::text, title
+		FROM collaboration_requests
+		WHERE id = $1::uuid
+		FOR UPDATE`, requestID).Scan(&senderID, &receiverID, &senderRole, &bizID, &existingConvID, &title)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("lock collaboration request: %w", err)
+	}
+
+	if senderID != userID && receiverID != userID {
+		return "", domain.ErrNotFound
+	}
+
+	partnerUID := senderID
+	umkmUID := receiverID
+	if senderRole == domain.RoleUMKM {
+		partnerUID = receiverID
+		umkmUID = senderID
+	}
+
+	explicitConv := ""
+	if existingConvID != nil {
+		explicitConv = *existingConvID
+	}
+
+	convID, err := linkCollaborationToConversationTx(
+		ctx, tx, requestID, userID, partnerUID, umkmUID, bizID, explicitConv, title, true,
+	)
+	if err != nil {
+		return "", fmt.Errorf("ensure collaboration conversation: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit tx: %w", err)
+	}
+
+	return convID, nil
+}
+
 // linkCollaborationToConversationTx ensures a collaboration request is linked
 // to the business-specific conversation (creating it if createIfMissing is true)
 // and appends a single collaboration_event message when not already present.

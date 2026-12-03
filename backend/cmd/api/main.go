@@ -306,6 +306,7 @@ func main() {
 	v1.POST("/collaborations/:id/accept", middleware.RequireSession(), collabHandler.Accept)
 	v1.POST("/collaborations/:id/reject", middleware.RequireSession(), collabHandler.Reject)
 	v1.POST("/collaborations/:id/withdraw", middleware.RequireSession(), collabHandler.Withdraw)
+	v1.POST("/collaborations/:id/conversation", middleware.RequireSession(), collabHandler.EnsureConversation)
 
 	// Notifications
 	v1.GET("/notifications", middleware.RequireSession(), notifHandler.List)

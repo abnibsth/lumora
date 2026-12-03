@@ -298,7 +298,11 @@ func (s *CollaborationService) listRequests(ctx context.Context, userID string, 
 	args := []any{userID}
 	argIdx := 2
 
-	if status != "" && domain.ValidCollabStatus(status) {
+	if status == domain.CollabStatusCancelled {
+		// Align with GetHistoryStats where "Dibatalkan" aggregates cancelled and withdrawn requests.
+		query += " AND (r.status = 'cancelled' OR r.status = 'withdrawn')"
+		countQuery += " AND (r.status = 'cancelled' OR r.status = 'withdrawn')"
+	} else if status != "" && domain.ValidCollabStatus(status) {
 		query += fmt.Sprintf(" AND r.status = $%d", argIdx)
 		countQuery += fmt.Sprintf(" AND r.status = $%d", argIdx)
 		args = append(args, status)
@@ -917,7 +921,11 @@ func (s *CollaborationService) ListHistory(ctx context.Context, userID, status, 
 	args := []any{userID}
 	argIdx := 2
 
-	if status != "" && domain.ValidCollabStatus(status) {
+	if status == domain.CollabStatusCancelled {
+		// Align with GetHistoryStats where "Dibatalkan" aggregates cancelled and withdrawn requests.
+		query += " AND (r.status = 'cancelled' OR r.status = 'withdrawn')"
+		countQuery += " AND (r.status = 'cancelled' OR r.status = 'withdrawn')"
+	} else if status != "" && domain.ValidCollabStatus(status) {
 		query += fmt.Sprintf(" AND r.status = $%d", argIdx)
 		countQuery += fmt.Sprintf(" AND r.status = $%d", argIdx)
 		args = append(args, status)

@@ -22,6 +22,7 @@ type CollabService interface {
 	AcceptRequest(ctx context.Context, userID, requestID string) (domain.CollaborationRequest, error)
 	RejectRequest(ctx context.Context, userID, requestID, reason string) (domain.CollaborationRequest, error)
 	WithdrawRequest(ctx context.Context, userID, requestID string) (domain.CollaborationRequest, error)
+	EnsureCollaborationConversation(ctx context.Context, userID, requestID string) (string, error)
 
 	StartPartnership(ctx context.Context, userID, requestID string) (domain.CollaborationRequest, error)
 	CompletePartnership(ctx context.Context, userID, requestID, notes string) (domain.CollaborationRequest, error)
@@ -232,6 +233,28 @@ func (h *CollaborationHandler) Withdraw(c *gin.Context) {
 		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
 	default:
 		c.JSON(http.StatusOK, gin.H{"request": req})
+	}
+}
+
+func (h *CollaborationHandler) EnsureConversation(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		writeError(c, http.StatusUnauthorized, "unauthenticated", "Silakan masuk terlebih dahulu.")
+		return
+	}
+
+	reqID := c.Param("id")
+	convID, err := h.svc.EnsureCollaborationConversation(c.Request.Context(), user.ID, reqID)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(c, http.StatusNotFound, "not_found", "Permintaan kolaborasi tidak ditemukan.")
+	case isValidationError(err):
+		writeError(c, http.StatusBadRequest, "validation_failed", validationMessage(err))
+	case err != nil:
+		slog.Error("ensure collaboration conversation failed", "req_id", reqID, "err", err)
+		writeError(c, http.StatusInternalServerError, "internal_error", "Terjadi kesalahan pada server.")
+	default:
+		c.JSON(http.StatusOK, gin.H{"conversationId": convID})
 	}
 }
 
