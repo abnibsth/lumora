@@ -41,6 +41,7 @@ export function PartnerShell({
   onLogout,
   logoutPending,
   savedCount = 0,
+  pendingRequestsCount = 0,
   unreadMessageCount = 0,
   unreadNotifCount = 0,
   onUnreadCountChange,
@@ -54,6 +55,7 @@ export function PartnerShell({
   onLogout: () => void;
   logoutPending?: boolean;
   savedCount?: number;
+  pendingRequestsCount?: number;
   unreadMessageCount?: number;
   unreadNotifCount?: number;
   onUnreadCountChange: (count: number) => void;
@@ -83,7 +85,12 @@ export function PartnerShell({
           view: "preferences",
           icon: SlidersHorizontal,
         },
-        { label: "Permintaan Kolaborasi", view: "requests", icon: Handshake },
+        {
+          label: "Permintaan Kolaborasi",
+          view: "requests",
+          icon: Handshake,
+          count: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+        },
         {
           label: "Pesan",
           view: "inbox",

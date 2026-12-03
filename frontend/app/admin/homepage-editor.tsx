@@ -489,7 +489,7 @@ export default function HomepageEditor() {
                         hero: { ...content.hero, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm focus:border-[#123C30] focus:outline-none font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-medium focus:border-[#123C30] focus:outline-none"
                   />
                 </div>
               </div>
@@ -769,7 +769,7 @@ export default function HomepageEditor() {
                         value: { ...content.value, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-medium"
                   />
                 </div>
               </div>
@@ -1049,7 +1049,7 @@ export default function HomepageEditor() {
                         features: { ...content.features, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-medium"
                   />
                 </div>
               </div>
@@ -1273,7 +1273,7 @@ export default function HomepageEditor() {
                         journey: { ...content.journey, headingEmphasis: e.target.value },
                       })
                     }
-                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-serif italic"
+                    className="w-full rounded-xl border border-[#E3E7E2] bg-white px-3.5 py-2 text-sm font-medium"
                   />
                 </div>
               </div>

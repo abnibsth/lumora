@@ -17,6 +17,7 @@ import {
   addBookmarkApi,
   fetchBookmarks,
   fetchInboxUnreadSummary,
+  fetchIncomingCollaborations,
   fetchPartnerMatches,
   fetchUnreadNotificationCount,
   logoutApi,
@@ -102,6 +103,7 @@ export function PartnerDashboard({
   const [logoutPending, setLogoutPending] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   const [, startTransition] = useTransition();
 
   const refreshMatches = useCallback(async () => {
@@ -142,16 +144,32 @@ export function PartnerDashboard({
     });
   }
 
+  function handleOpenDirectMessage(businessSlug: string) {
+    setSelectedConversationId(undefined);
+    setTargetBusinessSlug(businessSlug);
+    setView("inbox");
+    startTransition(() => {
+      router.push(
+        `/dashboard?view=inbox&businessSlug=${encodeURIComponent(businessSlug)}`,
+        { scroll: false },
+      );
+    });
+  }
+
   const refreshBadges = useCallback(async () => {
-    const [notifRes, inboxRes] = await Promise.all([
+    const [notifRes, inboxRes, pendingRes] = await Promise.all([
       fetchUnreadNotificationCount(),
       fetchInboxUnreadSummary(),
+      fetchIncomingCollaborations({ status: "pending", limit: 1 }),
     ]);
     if (notifRes.ok && typeof notifRes.unreadCount === "number") {
       setUnreadNotifCount(notifRes.unreadCount);
     }
     if (inboxRes.ok && inboxRes.summary) {
       setUnreadMessageCount(inboxRes.summary.unreadConversations);
+    }
+    if (pendingRes.ok && pendingRes.data) {
+      setPendingRequestsCount(pendingRes.data.total);
     }
   }, []);
 
@@ -224,6 +242,7 @@ export function PartnerDashboard({
       onLogout={handleLogout}
       logoutPending={logoutPending}
       savedCount={bookmarks.length}
+      pendingRequestsCount={pendingRequestsCount}
       unreadMessageCount={unreadMessageCount}
       unreadNotifCount={unreadNotifCount}
       onUnreadCountChange={setUnreadNotifCount}
@@ -289,6 +308,10 @@ export function PartnerDashboard({
           <PartnerRequestsView
             user={user}
             onNavigateToInbox={handleOpenConversation}
+            onOpenDirectMessage={handleOpenDirectMessage}
+            onStatusChanged={() => {
+              void refreshBadges();
+            }}
           />
         ) : null}
 
@@ -308,7 +331,11 @@ export function PartnerDashboard({
           <PartnerHistoryView
             user={user}
             onNavigateToInbox={handleOpenConversation}
+            onOpenDirectMessage={handleOpenDirectMessage}
             onNavigateToRequests={() => handleViewChange("requests")}
+            onStatusChanged={() => {
+              void refreshBadges();
+            }}
           />
         ) : null}
 

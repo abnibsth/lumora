@@ -879,6 +879,40 @@ export async function withdrawCollaborationApi(
   }
 }
 
+export async function ensureCollaborationConversationApi(
+  id: string,
+): Promise<ApiActionResult & { conversationId?: string; status?: number }> {
+  try {
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/v1/collaborations/${encodeURIComponent(id)}/conversation`,
+      {
+        method: "POST",
+        credentials: "include",
+      },
+    );
+    const isJson = res.headers.get("content-type")?.includes("application/json");
+    const data = isJson
+      ? ((await res.json().catch(() => ({}))) as
+          | { conversationId: string }
+          | ApiErrorResponse)
+      : ({} as ApiErrorResponse);
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        ...getApiError(data, "Gagal membuka percakapan untuk pengajuan ini."),
+      };
+    }
+    return {
+      ok: true,
+      status: res.status,
+      conversationId: (data as { conversationId: string }).conversationId,
+    };
+  } catch {
+    return { ok: false, error: "Gagal terhubung ke server backend." };
+  }
+}
+
 // -----------------------------------------------------------------------------
 // INBOX & DIRECT MESSAGING API
 // -----------------------------------------------------------------------------

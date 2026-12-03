@@ -45,6 +45,7 @@ type ShellProps = {
   logoutPending?: boolean;
   unreadMessageCount?: number;
   unreadNotifCount?: number;
+  pendingRequestsCount?: number;
   onUnreadNotifCountChange?: (count: number) => void;
   defaultSidebarOpen?: boolean;
   children: ReactNode;
@@ -59,6 +60,7 @@ export function WorkspaceShell({
   logoutPending,
   unreadMessageCount = 0,
   unreadNotifCount = 0,
+  pendingRequestsCount = 0,
   onUnreadNotifCountChange,
   defaultSidebarOpen = true,
   children,
@@ -77,7 +79,12 @@ export function WorkspaceShell({
       label: "Pengembangan bisnis",
       items: [
         { label: "Peluang Kemitraan", view: "saved", icon: Handshake },
-        { label: "Permintaan Kolaborasi", view: "requests", icon: ClipboardList },
+        {
+          label: "Permintaan Kolaborasi",
+          view: "requests",
+          icon: ClipboardList,
+          count: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+        },
         {
           label: "Pesan",
           view: "inbox",

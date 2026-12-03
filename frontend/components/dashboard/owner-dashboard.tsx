@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,7 +21,7 @@ import { previewFromForm, SECTION_FOR_STEP, type ProfileError } from "@/lib/prof
 import { BUSINESS_VIEWS, scopedPatch, validateWorkspace, viewForField, resolveOwnedSelection, type BusinessWorkspace } from "@/lib/workspace-management";
 import { WorkspaceDomainEditor } from "./workspace-domain-editor";
 import { WorkspacePageHeader } from "./workspace-header";
-import { archiveBusinessApi, createBusinessApi, fetchBookmarks, fetchInboxUnreadSummary, fetchMyBusinesses, fetchUnreadNotificationCount, logoutApi, publishBusinessApi, updateBusinessApi, type OwnedBusinessListResponse } from "@/lib/api";
+import { archiveBusinessApi, createBusinessApi, fetchBookmarks, fetchInboxUnreadSummary, fetchIncomingCollaborations, fetchMyBusinesses, fetchUnreadNotificationCount, logoutApi, publishBusinessApi, updateBusinessApi, type OwnedBusinessListResponse } from "@/lib/api";
 import { dashboardHref, inputFromForm, resolveView, type EditorSection, type WorkspaceView } from "@/lib/dashboard";
 import type { Business, OwnedBusiness } from "@/types/business";
 import type { User } from "@/types/user";
@@ -72,36 +72,38 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const [editorFocusField, setEditorFocusField] = useState<{ id: string; nonce: number } | null>(null);
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
   const handleOpenConversation = (convId?: string) => {
     if (convId) setSelectedConversationId(convId);
     changeView("inbox");
   };
+  const refreshCounts = useCallback(async () => {
+    const [inboxRes, notifRes, pendingRes] = await Promise.all([
+      fetchInboxUnreadSummary(),
+      fetchUnreadNotificationCount(),
+      fetchIncomingCollaborations({ status: "pending", limit: 1 }),
+    ]);
+    if (inboxRes.ok && inboxRes.summary) {
+      setUnreadMessageCount(inboxRes.summary.unreadConversations);
+    }
+    if (notifRes.ok && typeof notifRes.unreadCount === "number") {
+      setUnreadNotifCount(notifRes.unreadCount);
+    }
+    if (pendingRes.ok && pendingRes.data) {
+      setPendingRequestsCount(pendingRes.data.total);
+    }
+  }, []);
   useEffect(() => {
-    let active = true;
-    const loadCounts = async () => {
-      const [inboxRes, notifRes] = await Promise.all([
-        fetchInboxUnreadSummary(),
-        fetchUnreadNotificationCount(),
-      ]);
-      if (!active) return;
-      if (inboxRes.ok && inboxRes.summary) {
-        setUnreadMessageCount(inboxRes.summary.unreadConversations);
-      }
-      if (notifRes.ok && typeof notifRes.unreadCount === "number") {
-        setUnreadNotifCount(notifRes.unreadCount);
-      }
-    };
-    void loadCounts();
+    void refreshCounts();
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        void loadCounts();
+        void refreshCounts();
       }
     }, 15000);
     return () => {
-      active = false;
       clearInterval(timer);
     };
-  }, [view]);
+  }, [view, refreshCounts]);
   const busy = loading || saving || acting || editor.busy;
   const currentUrl = useRef<string | null>(null);
   const invalidBusiness = !!urlBusiness && !urlProfile && editor.editing?.id !== urlBusiness;
@@ -263,7 +265,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
   const listProps = { emailVerified: true, onPreview: (business: OwnedBusiness) => setPreview({ business, unsaved: false }), businesses: listing.items, total: listing.total, page: listing.page, busy, error: profilesError, onPageChange: (page: number) => { void reloadProfiles(page); }, onRetry: () => { void reloadProfiles(); }, onCreate: create, onEdit: (business: OwnedBusiness) => edit(business, sectionFor(view)), onPublish: (business: OwnedBusiness) => editor.guardLeaving(() => { void publish(business); }), onArchive: (business: OwnedBusiness) => editor.guardLeaving(() => setArchiveTarget(business)) };
   const editorVisible = editor.open && !invalidBusiness && ["profiles", ...editorViews].includes(view);
 
-  return <WorkspaceShell user={accountUser} view={view} onViewChange={changeView} onNavigateToInbox={handleOpenConversation} onLogout={logout} logoutPending={logoutPending} unreadMessageCount={unreadMessageCount} unreadNotifCount={unreadNotifCount} onUnreadNotifCountChange={setUnreadNotifCount} defaultSidebarOpen={defaultSidebarOpen}>
+  return <WorkspaceShell user={accountUser} view={view} onViewChange={changeView} onNavigateToInbox={handleOpenConversation} onLogout={logout} logoutPending={logoutPending} unreadMessageCount={unreadMessageCount} unreadNotifCount={unreadNotifCount} pendingRequestsCount={pendingRequestsCount} onUnreadNotifCountChange={setUnreadNotifCount} defaultSidebarOpen={defaultSidebarOpen}>
     {notice ? <p role={notice.error ? "alert" : "status"} className={`mb-6 rounded-lg border p-4 text-sm ${notice.error ? "border-red-200 bg-red-50 text-red-800" : "border-line bg-soft-green text-forest"}`}>{notice.text}</p> : null}
     {editor.open && editor.dirty && !editorVisible && view !== "analytics" ? (
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#E3E7E2] bg-white px-4 py-2.5 text-xs text-[#5C6B63]">
@@ -355,7 +357,13 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
     </div>
     {view === "requests" ? (
       <div className="w-full min-w-0">
-        <PartnerRequestsView user={accountUser} onNavigateToInbox={handleOpenConversation} />
+        <PartnerRequestsView
+          user={accountUser}
+          onNavigateToInbox={handleOpenConversation}
+          onStatusChanged={() => {
+            void refreshCounts();
+          }}
+        />
       </div>
     ) : null}
     {view === "inbox" ? (
@@ -375,6 +383,9 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
           user={accountUser}
           onNavigateToInbox={handleOpenConversation}
           onNavigateToRequests={() => changeView("requests")}
+          onStatusChanged={() => {
+            void refreshCounts();
+          }}
         />
       </div>
     ) : null}

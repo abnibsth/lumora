@@ -1,15 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Poppins, Geist } from "next/font/google";
+import { Geist } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
-
-const poppins = Poppins({
-  variable: "--font-poppins",
+const geist = Geist({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
@@ -38,7 +35,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="id"
       suppressHydrationWarning
-      className={cn("h-full", "antialiased", poppins.variable, "font-sans", geist.variable)}
+      className={cn("h-full", "antialiased", geist.variable, "font-sans")}
     >
       <head>
         <script
