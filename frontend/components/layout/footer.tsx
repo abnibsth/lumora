@@ -23,7 +23,7 @@ export function Footer() {
 
           {footerColumns.map((column) => (
             <div key={column.title} className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-ink">
+              <h2 className="text-sm font-semibold text-ink">
                 {column.title}
               </h2>
               <ul className="mt-3 sm:mt-4 flex flex-col gap-0.5 sm:gap-1">

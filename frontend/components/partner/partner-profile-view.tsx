@@ -114,7 +114,7 @@ export function PartnerProfileView({
           <Building2 className="size-3" />
           <span>Profil Organisasi Mitra</span>
         </div>
-        <h1 className="font-display text-xl sm:text-2xl font-semibold text-forest tracking-tight">
+        <h1 className="text-2xl font-semibold text-ink tracking-[-0.015em]">
           Kelola Profil Mitra
         </h1>
         <p className="text-xs sm:text-sm text-muted">
@@ -168,10 +168,10 @@ export function PartnerProfileView({
         {/* Card 1: Identitas & Legalitas Organisasi */}
         <div className="rounded-xl border border-line bg-surface p-4 sm:p-5 shadow-2xs space-y-3.5">
           <div className="border-b border-line/60 pb-2.5">
-            <h2 className="font-display text-base font-semibold text-forest">
+            <h2 className="text-base font-semibold text-ink">
               1. Identitas Organisasi
             </h2>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Informasi dasar identitas institusi, perusahaan, atau organisasi kemitraan.
             </p>
           </div>
@@ -309,11 +309,11 @@ export function PartnerProfileView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <Handshake className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 2. Layanan & Bentuk Kemitraan yang Ditawarkan
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Pilih kapabilitas atau fasilitas yang organisasi Anda sediakan untuk UMKM (Vektor 1).
             </p>
           </div>
@@ -354,11 +354,11 @@ export function PartnerProfileView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <ShieldCheck className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 3. Kontak Resmi & Pengaturan Privasi
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Tentukan saluran komunikasi resmi dan atur izin pembagian kontak ke pelaku UMKM.
             </p>
           </div>

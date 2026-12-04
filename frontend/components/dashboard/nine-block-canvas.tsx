@@ -403,7 +403,7 @@ export function NineBlockCanvas({
                         </span>
                       </div>
 
-                      <h3 className="text-[13px] sm:text-sm font-bold text-forest leading-snug">
+                      <h3 className="text-sm font-semibold text-ink leading-snug">
                         {def.label}
                       </h3>
                     </div>
@@ -471,7 +471,7 @@ export function NineBlockCanvas({
         /* VIEW MODE 2: STEP-BY-STEP GUIDED FORM FOR BEGINNERS */
         <section className={styles.guideList} aria-label="Mode Panduan Terstruktur">
           <div className="rounded-lg border border-line bg-ivory/60 p-4">
-            <h3 className="text-sm font-semibold text-forest">
+            <h3 className="text-sm font-semibold text-ink">
               Panduan Lengkap Model Bisnis untuk UMKM
             </h3>
             <p className="mt-1 text-xs leading-5 text-muted">
@@ -516,7 +516,7 @@ export function NineBlockCanvas({
                     </span>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-forest">
+                        <h4 className="text-sm font-semibold text-ink">
                           {def.label}
                         </h4>
                         <span
@@ -551,8 +551,8 @@ export function NineBlockCanvas({
                   <div className={styles.guideHelpColumn}>
                     {/* Guiding Questions */}
                     <div className={styles.guideQuestionBox}>
-                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-forest uppercase tracking-wider mb-1.5">
-                        <HelpCircle className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
+                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink mb-1.5">
+                        <HelpCircle className="size-3.5 shrink-0 text-forest" aria-hidden="true" />
                         <span>Pertanyaan Pemantik</span>
                       </p>
                       <ul className="list-disc pl-4 space-y-1 text-xs leading-5 text-forest/90">

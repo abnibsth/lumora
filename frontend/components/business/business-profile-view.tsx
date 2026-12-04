@@ -401,7 +401,7 @@ export function BusinessProfileView({
                   </div>
 
                   {/* Business Name */}
-                  <h1 className="mt-3.5 break-words font-display text-2xl sm:text-3xl md:text-4xl lg:text-[2.75rem] font-semibold tracking-tight text-forest leading-[1.14]">
+                  <h1 className="mt-3.5 break-words text-2xl sm:text-3xl md:text-4xl font-semibold tracking-[-0.02em] text-ink leading-[1.15]">
                     {profile.name}
                   </h1>
 
@@ -584,10 +584,10 @@ export function BusinessProfileView({
               {/* Left Column: Story (Primary Editorial Content) */}
               <div className="lg:col-span-7 xl:col-span-8 flex flex-col justify-between rounded-2xl border border-line bg-surface p-6 sm:p-8 md:p-10 shadow-xs">
                 <div>
-                  <span className="inline-block text-xs font-semibold tracking-wider uppercase text-accent">
+                  <span className="inline-block text-[13px] font-medium text-muted">
                     Cerita Usaha
                   </span>
-                  <h2 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+                  <h2 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-ink leading-snug">
                     Cerita di balik {profile.name}
                   </h2>
 
@@ -604,7 +604,7 @@ export function BusinessProfileView({
 
                 <div className="mt-8 pt-4 border-t border-line/50 flex items-center justify-between text-xs text-muted">
                   <span>Filosofi &amp; narasi perjalanan usaha</span>
-                  <span className="text-[11px] font-semibold text-forest/70">Profil Resmi LUMORA</span>
+                  <span className="text-xs font-medium text-muted">Profil Resmi LUMORA</span>
                 </div>
               </div>
 
@@ -617,10 +617,10 @@ export function BusinessProfileView({
                       className="size-14 text-xl rounded-xl shadow-xs"
                     />
                     <div className="min-w-0">
-                      <h3 className="font-display text-lg sm:text-xl font-semibold text-ink leading-snug break-words">
+                      <h3 className="text-lg font-semibold text-ink leading-snug break-words">
                         {profile.ownerName || "Pemilik Usaha"}
                       </h3>
-                      <p className="text-xs font-semibold text-accent mt-0.5">
+                      <p className="text-[13px] font-medium text-muted mt-0.5">
                         {profile.ownerRole}
                       </p>
                     </div>
@@ -655,10 +655,10 @@ export function BusinessProfileView({
             className="scroll-mt-36 sm:scroll-mt-40 rounded-2xl border border-line bg-surface p-6 sm:p-8 md:p-10 shadow-xs focus:outline-none"
           >
             <div className="max-w-2xl">
-              <span className="inline-block text-xs font-semibold tracking-wider uppercase text-accent">
+              <span className="inline-block text-[13px] font-medium text-muted">
                 Perjalanan Usaha
               </span>
-              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+              <h2 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-ink leading-snug">
                 Langkah yang membentuk usaha ini
               </h2>
               <p className="mt-2 text-xs sm:text-sm text-muted leading-relaxed">
@@ -703,11 +703,11 @@ export function BusinessProfileView({
                   <div>
                     {/* Header with Year badge & visual connector cue */}
                     <div className="flex items-center justify-between border-b border-line/60 pb-3">
-                      <span className="font-display text-2xl font-bold text-forest">
+                      <span className="text-xl font-semibold tabular-nums text-ink">
                         {item.year || "Tahapan"}
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-semibold text-accent uppercase tracking-wider">
+                        <span className="text-xs font-medium text-muted">
                           Fase {index + 1}
                         </span>
                         <span className="size-2 rounded-full bg-lime" />
@@ -739,10 +739,10 @@ export function BusinessProfileView({
             className="scroll-mt-36 sm:scroll-mt-40 rounded-2xl border border-line bg-surface p-6 sm:p-8 md:p-10 shadow-xs focus:outline-none"
           >
             <div className="max-w-3xl">
-              <span className="inline-block text-xs font-semibold tracking-wider uppercase text-accent">
+              <span className="inline-block text-[13px] font-medium text-muted">
                 Model Bisnis
               </span>
-              <h2 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+              <h2 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-ink leading-snug">
                 Gambaran cara usaha menciptakan dan menyalurkan nilai
               </h2>
               <p className="mt-2 text-xs sm:text-sm text-muted leading-relaxed">
@@ -769,10 +769,10 @@ export function BusinessProfileView({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Context Summary */}
               <div className="lg:col-span-5">
-                <span className="inline-block text-xs font-semibold tracking-wider uppercase text-accent">
+                <span className="inline-block text-[13px] font-medium text-muted">
                   Perkembangan Usaha
                 </span>
-                <h2 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+                <h2 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-ink leading-snug">
                   Catatan performa dan skala bisnis
                 </h2>
                 <p className="mt-3 text-xs sm:text-sm text-muted leading-relaxed">
@@ -794,24 +794,24 @@ export function BusinessProfileView({
                   <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {profile.revenueLabel && (
                       <div className="rounded-xl border border-line/80 bg-ivory/50 p-5 shadow-2xs">
-                        <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                        <dt className="text-[13px] font-medium text-muted">
                           Pendapatan Bulanan
                         </dt>
-                        <dd className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-forest">
+                        <dd className="mt-2 text-[28px] leading-tight font-semibold tabular-nums tracking-[-0.015em] text-ink">
                           {profile.revenueLabel}
                         </dd>
-                        <p className="mt-1 text-[11px] text-muted">Rata-rata pendapatan aktif</p>
+                        <p className="mt-1 text-xs text-muted">Rata-rata pendapatan aktif</p>
                       </div>
                     )}
                     {profile.growthLabel && (
                       <div className="rounded-xl border border-line/80 bg-ivory/50 p-5 shadow-2xs">
-                        <dt className="text-xs font-semibold uppercase tracking-wider text-muted">
+                        <dt className="text-[13px] font-medium text-muted">
                           Pertumbuhan Usaha
                         </dt>
-                        <dd className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-forest">
+                        <dd className="mt-2 text-[28px] leading-tight font-semibold tabular-nums tracking-[-0.015em] text-ink">
                           {profile.growthLabel}
                         </dd>
-                        <p className="mt-1 text-[11px] text-muted">Laju pertumbuhan tahunan / kuartal</p>
+                        <p className="mt-1 text-xs text-muted">Laju pertumbuhan tahunan / kuartal</p>
                       </div>
                     )}
                   </dl>
@@ -837,10 +837,10 @@ export function BusinessProfileView({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               {/* Context Summary */}
               <div className="lg:col-span-5">
-                <span className="inline-block text-xs font-semibold tracking-wider uppercase text-accent">
+                <span className="inline-block text-[13px] font-medium text-muted">
                   Peluang Kerja Sama
                 </span>
-                <h2 className="mt-2 font-display text-2xl sm:text-3xl font-semibold text-ink leading-tight">
+                <h2 className="mt-1.5 text-2xl font-semibold tracking-[-0.015em] text-ink leading-snug">
                   Kemitraan yang sedang dicari
                 </h2>
                 <p className="mt-2 text-xs sm:text-sm text-muted leading-relaxed">
@@ -853,7 +853,7 @@ export function BusinessProfileView({
                 {/* Partnership Category Tags */}
                 {profile.seeking.length > 0 && (
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
+                    <h3 className="text-[13px] font-medium text-muted mb-3">
                       Bidang Kemitraan Terbuka
                     </h3>
                     <ul className="flex flex-wrap gap-2.5">
@@ -873,8 +873,8 @@ export function BusinessProfileView({
                 {/* Specific Objective Callout Card */}
                 {profile.seekingObjective && (
                   <div className="rounded-xl border border-line/70 bg-ivory/50 p-5 sm:p-6 shadow-2xs">
-                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-forest mb-2">
-                      <Target className="size-4 text-accent" />
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-ink mb-2">
+                      <Target className="size-4 text-forest" />
                       <span>Rencana & Kebutuhan Spesifik</span>
                     </div>
                     <p className="text-sm sm:text-base leading-relaxed text-ink/85 whitespace-pre-wrap break-words">

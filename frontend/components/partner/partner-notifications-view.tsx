@@ -169,7 +169,7 @@ export function PartnerNotificationsView({
     if (items.length === 0) return null;
     return (
       <div className="space-y-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted px-1">
+        <h2 className="text-[13px] font-medium text-muted px-1">
           {title}
         </h2>
         <div className="space-y-2">
@@ -245,7 +245,7 @@ export function PartnerNotificationsView({
             <Bell className="size-3" />
             <span>Pemberitahuan Aktivitas</span>
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-semibold text-forest tracking-tight">
+          <h1 className="text-2xl font-semibold text-ink tracking-[-0.015em]">
             Notifikasi
           </h1>
           <p className="text-xs sm:text-sm text-muted">
@@ -310,7 +310,7 @@ export function PartnerNotificationsView({
       ) : notifications.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-line bg-surface py-14 px-4 text-center">
           <Bell className="size-8 text-muted" />
-          <h3 className="mt-3 text-sm font-semibold text-forest">
+          <h3 className="mt-3 text-base font-semibold text-ink">
             Tidak Ada Notifikasi
           </h3>
           <p className="mt-1 text-xs text-muted max-w-sm">

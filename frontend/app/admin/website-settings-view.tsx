@@ -174,7 +174,7 @@ export default function WebsiteSettingsView({
             </AdminSettingsRow>
 
             <AdminSettingsRow label="Tipografi Antarmuka">
-              <span className="text-[13px]">Geist Sans</span>
+              <span className="text-[13px]">Inter Variable</span>
             </AdminSettingsRow>
           </AdminSettingsSection>
 

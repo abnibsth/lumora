@@ -72,45 +72,52 @@ const sampleRequest: CollaborationRequest = {
   updatedAt: "2026-12-01T08:00:00Z",
 };
 
-describe("global Geist Sans typography standardization", () => {
+describe("global Inter Variable typography standardization", () => {
   const frontendRoot = path.resolve(__dirname, "../..");
 
-  it("loads only Geist Sans in root layout and removes Poppins", () => {
+  it("loads only Inter Variable in root layout and removes other UI font families", () => {
     const layoutSource = readFileSync(
       path.join(frontendRoot, "app/layout.tsx"),
       "utf8",
     );
-    expect(layoutSource).toContain('import { Geist } from "next/font/google"');
-    expect(layoutSource).toContain('variable: "--font-geist-sans"');
+    expect(layoutSource).toContain('import { Inter } from "next/font/google"');
+    expect(layoutSource).toContain('weight: "variable"');
+    expect(layoutSource).toContain('variable: "--font-inter"');
+    expect(layoutSource).not.toMatch(/Geist/i);
     expect(layoutSource).not.toMatch(/Poppins/i);
+    expect(layoutSource).not.toMatch(/Fraunces/i);
+    expect(layoutSource).not.toMatch(/Plus_Jakarta_Sans/i);
   });
 
-  it("maps sans, display, and serif tokens to Geist Sans without Georgia or Poppins", () => {
+  it("maps sans, display, and serif tokens to Inter Variable with neutral text colors", () => {
     const cssSource = readFileSync(
       path.join(frontendRoot, "app/globals.css"),
       "utf8",
     );
     expect(cssSource).toContain(
-      "--font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;",
+      "--font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;",
     );
     expect(cssSource).toContain(
-      "--font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;",
+      "--font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;",
     );
     expect(cssSource).toContain(
-      "--font-serif: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;",
+      "--font-serif: var(--font-inter), ui-sans-serif, system-ui, sans-serif;",
     );
+    expect(cssSource).not.toMatch(/geist/i);
     expect(cssSource).not.toMatch(/poppins/i);
-    expect(cssSource).not.toMatch(/Georgia/i);
-    expect(cssSource).not.toContain("--home-serif");
+    expect(cssSource).not.toMatch(/fraunces/i);
+    expect(cssSource).not.toMatch(/plus-jakarta-sans/i);
   });
 
-  it("lists only Geist Sans in website branding settings", () => {
+  it("lists Inter Variable in website branding settings", () => {
     const settingsSource = readFileSync(
       path.join(frontendRoot, "app/admin/website-settings-view.tsx"),
       "utf8",
     );
-    expect(settingsSource).toContain(">Geist Sans<");
+    expect(settingsSource).toContain(">Inter Variable<");
+    expect(settingsSource).not.toMatch(/Geist/i);
     expect(settingsSource).not.toMatch(/Poppins/i);
+    expect(settingsSource).not.toMatch(/Fraunces/i);
   });
 });
 

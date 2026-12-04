@@ -29,7 +29,7 @@ export default async function ExplorePage() {
             <p className="text-sm font-medium text-green">Jelajahi Bisnis</p>
             <h1
               id="explore-title"
-              className="mt-5 max-w-4xl text-balance font-display text-[clamp(2.625rem,11vw,4.5rem)] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl"
+              className="mt-5 max-w-4xl text-balance text-[clamp(2.75rem,4vw,3.5rem)] font-semibold leading-[1.1] tracking-[-0.02em]"
             >
               Temukan bisnis lokal yang layak dikenal.
             </h1>

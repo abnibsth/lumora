@@ -59,14 +59,14 @@ export function AIDraftPanel({
           <Sparkles className="size-5" />
         </span>
         <div>
-          <h3 className="font-semibold text-forest">Susun draft dari cerita usahamu</h3>
+          <h3 className="text-base font-semibold text-ink">Susun draft dari cerita usahamu</h3>
           <p className="mt-2 text-sm leading-6 text-muted">
             Tulis fakta tentang usaha dalam 20–5000 karakter. AI membantu menyusun informasi, bukan menggantikan pemeriksaanmu. Hasil baru disimpan setelah kamu menekan Simpan draft.
           </p>
         </div>
       </div>
       <div>
-        <Label htmlFor="ai-narrative" className="text-sm text-forest">
+        <Label htmlFor="ai-narrative" className="text-[13px] font-medium text-ink">
           Fakta dan cerita usaha
         </Label>
         <textarea
@@ -98,7 +98,7 @@ export function AIDraftPanel({
       ) : null}
       {suggestions.length ? (
         <div>
-          <h4 className="text-sm font-semibold text-forest">Informasi yang perlu dilengkapi</h4>
+          <h4 className="text-sm font-semibold text-ink">Informasi yang perlu dilengkapi</h4>
           <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-muted">
             {suggestions.map((suggestion, index) => (
               <li key={index}>{suggestion}</li>

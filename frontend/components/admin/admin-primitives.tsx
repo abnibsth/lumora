@@ -18,7 +18,7 @@ export function AdminPageHeader({
     <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-[#172720]">
+          <h1 className="text-2xl font-semibold tracking-[-0.015em] text-[#18181B]">
             {title}
           </h1>
           {meta ? (
@@ -69,7 +69,7 @@ export function AdminMetricCard({
           />
         ) : null}
       </div>
-      <div className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[#172720] sm:text-[30px]">
+      <div className="mt-2.5 text-[28px] font-semibold leading-none tracking-[-0.015em] tabular-nums text-[#18181B]">
         {value}
       </div>
       {meta ? <p className="mt-2 text-xs text-[#5C6B63]">{meta}</p> : null}
@@ -109,18 +109,18 @@ export function AdminTabs<T extends string>({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.value)}
-            className={`relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#123C30] ${
+            className={`relative inline-flex h-10 shrink-0 items-center gap-2 px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#123C30] ${
               isActive
                 ? "text-[#123C30]"
-                : "text-[#5C6B63] hover:text-[#172720]"
+                : "text-[#5C6B63] hover:text-[#18181B]"
             }`}
           >
             <span>{tab.label}</span>
             {typeof tab.count === "number" ? (
               <span
-                className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
+                className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
                   isActive
-                    ? "bg-[#EDF4EE] font-semibold text-[#123C30]"
+                    ? "bg-[#EDF4EE] font-medium text-[#123C30]"
                     : "bg-[#F1F4F0] text-[#5C6B63]"
                 }`}
               >

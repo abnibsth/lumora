@@ -57,7 +57,7 @@ export function LoginForm({
             <span>Kembali ke Beranda</span>
           </Link>
         </div>
-        <h2 className="font-display text-2xl sm:text-3xl lg:text-[2rem] font-semibold text-forest tracking-tight leading-tight">
+        <h2 className="text-2xl font-semibold text-ink tracking-[-0.015em] leading-snug">
           Selamat datang kembali.
         </h2>
         <p className="mt-2 text-sm text-muted leading-relaxed">
@@ -126,7 +126,7 @@ export function LoginForm({
       {/* Login Form */}
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>
-          <label htmlFor="email" className="block text-xs font-semibold uppercase tracking-wider text-forest/90 mb-2">
+          <label htmlFor="email" className="block text-[13px] font-medium text-ink mb-2">
             Alamat Email
           </label>
           <input
@@ -145,7 +145,7 @@ export function LoginForm({
 
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label htmlFor="password" className="block text-xs font-semibold uppercase tracking-wider text-forest/90">
+            <label htmlFor="password" className="block text-[13px] font-medium text-ink">
               Kata Sandi
             </label>
             <button

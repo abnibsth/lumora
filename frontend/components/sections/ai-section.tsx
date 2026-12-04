@@ -143,8 +143,8 @@ export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
       <Container>
         <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-20">
           <StaggerContainer className="lg:sticky lg:top-28" stagger={0.08}>
-            <StaggerItem><p className="text-xs font-semibold tracking-[0.18em] text-accent uppercase">{eyebrow}</p></StaggerItem>
-            <StaggerItem><h2 className="mt-4 font-display text-section font-medium text-balance text-ink">{heading}</h2></StaggerItem>
+            <StaggerItem><p className="text-[13px] font-medium text-muted">{eyebrow}</p></StaggerItem>
+            <StaggerItem><h2 className="mt-3 text-section font-semibold text-balance text-ink">{heading}</h2></StaggerItem>
             <StaggerItem><p className="mt-6 max-w-lg text-base leading-8 text-muted">{description}</p></StaggerItem>
             <StaggerItem>
               <div className="mt-8 border-t border-line pt-6">

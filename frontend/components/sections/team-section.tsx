@@ -50,8 +50,8 @@ function TeamMemberCard({
           />
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-b from-[#f3f0e6] to-[#e7eadf] p-4 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full border border-forest/12 bg-surface/80 transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]">
-              <span className="font-display text-lg font-medium tracking-tight text-forest/75">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full border border-line bg-surface/80 transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]">
+              <span className="text-lg font-medium tracking-tight text-ink">
                 {initials}
               </span>
             </div>
@@ -61,12 +61,12 @@ function TeamMemberCard({
 
       {/* 2. Jabatan / posisi dalam teks kecil */}
       <div className="flex flex-1 flex-col px-1 pt-3.5 pb-1">
-        <p className="text-[11px] font-semibold tracking-[0.11em] text-accent uppercase">
+        <p className="text-xs font-medium text-muted">
           {member.role}
         </p>
 
         {/* 3. Nama lengkap sebagai elemen utama */}
-        <h3 className="mt-1 font-display text-base font-semibold tracking-[-0.015em] text-forest sm:text-[1.0625rem]">
+        <h3 className="mt-1 text-base font-semibold tracking-[-0.01em] text-ink">
           {member.name}
         </h3>
 

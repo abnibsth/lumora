@@ -30,7 +30,7 @@ export function RoleSelector({
 
   return (
     <div className="space-y-2.5">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-forest/90">
+      <label className="block text-[13px] font-medium text-ink">
         Pilih Peran Akun Anda
       </label>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5" role="radiogroup" aria-label="Pilihan Peran Akun">
@@ -62,7 +62,7 @@ export function RoleSelector({
                     >
                       <opt.icon className="size-4.5" />
                     </div>
-                    <span className="text-sm font-semibold text-forest">
+                    <span className="text-sm font-semibold text-ink">
                       {opt.label}
                     </span>
                   </div>
@@ -84,10 +84,10 @@ export function RoleSelector({
 
               <div className="mt-4 pt-3 border-t border-line/60">
                 <span
-                  className={`inline-block rounded-md px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${
+                  className={`inline-block rounded-md px-2.5 py-0.5 text-xs font-medium ${
                     isSelected
                       ? "bg-forest text-lime"
-                      : "bg-forest/8 text-forest/75"
+                      : "bg-soft-green text-ink"
                   }`}
                 >
                   {opt.badge}

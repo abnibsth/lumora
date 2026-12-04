@@ -501,10 +501,10 @@ export function BusinessStoryEditor({
         <section aria-labelledby="timeline-preview-heading" className="w-full min-w-0 rounded-xl border border-line/70 bg-surface p-5 sm:p-7">
           <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line/50 pb-4">
             <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-accent">
+              <span className="text-[13px] font-medium text-muted">
                 Tampilan Publik
               </span>
-              <h3 id="timeline-preview-heading" className="mt-1 text-base sm:text-lg font-semibold text-forest">
+              <h3 id="timeline-preview-heading" className="mt-1 text-base sm:text-lg font-semibold text-ink">
                 Preview Timeline Perjalanan Usaha
               </h3>
             </div>
@@ -527,12 +527,12 @@ export function BusinessStoryEditor({
 
                     <div>
                       {/* Year Badge */}
-                      <span className="inline-block rounded-md bg-soft-green/80 px-2.5 py-0.5 text-xs font-bold text-forest">
+                      <span className="inline-block rounded-md bg-soft-green/80 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-ink">
                         {item.year || "Tahapan"}
                       </span>
 
                       {/* Title */}
-                      <h4 className="mt-1.5 text-sm sm:text-base font-semibold text-forest">
+                      <h4 className="mt-1.5 text-sm sm:text-base font-semibold text-ink">
                         {item.title || "Judul momen belum diisi"}
                       </h4>
 

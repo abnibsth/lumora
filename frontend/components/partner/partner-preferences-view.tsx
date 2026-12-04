@@ -102,7 +102,7 @@ export function PartnerPreferencesView({
           <SlidersHorizontal className="size-3" />
           <span>Preferensi & Kriteria Privat</span>
         </div>
-        <h1 className="font-display text-xl sm:text-2xl font-semibold text-forest tracking-tight">
+        <h1 className="text-2xl font-semibold text-ink tracking-[-0.015em]">
           Preferensi Kemitraan
         </h1>
         <p className="text-xs sm:text-sm text-muted">
@@ -145,11 +145,11 @@ export function PartnerPreferencesView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <Target className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 1. Sektor UMKM yang Ditargetkan
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Pilih satu atau lebih kategori UMKM target. Bila kosong, sistem terbuka untuk semua sektor.
             </p>
           </div>
@@ -180,11 +180,11 @@ export function PartnerPreferencesView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <MapPin className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 2. Fokus Wilayah & Geografis
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Tentukan wilayah provinsi, kota, atau kawasan aglomerasi (contoh: Jawa Barat, Jabodetabek, Surabaya).
             </p>
           </div>
@@ -236,11 +236,11 @@ export function PartnerPreferencesView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <Layers className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 3. Bentuk Kolaborasi yang Dicari dari UMKM
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Pilih model kemitraan yang Anda harapkan dari pelaku UMKM (Vektor 2 Master Taxonomy).
             </p>
           </div>
@@ -281,11 +281,11 @@ export function PartnerPreferencesView({
           <div className="border-b border-line/60 pb-2.5">
             <div className="flex items-center gap-1.5">
               <FileText className="size-4 text-forest" />
-              <h2 className="font-display text-base font-semibold text-forest">
+              <h2 className="text-base font-semibold text-ink">
                 4. Kebutuhan Spesifik & Standar Kualifikasi
               </h2>
             </div>
-            <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Deskripsikan kualifikasi, kapasitas, atau standar khusus agar UMKM yang terhubung siap bermitra.
             </p>
           </div>

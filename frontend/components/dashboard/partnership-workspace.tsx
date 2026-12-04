@@ -311,7 +311,7 @@ export function PartnershipWorkspace({
             <Card className="overflow-hidden border-line/70 bg-surface shadow-xs transition-all">
               <div className="border-b border-line/60 bg-ivory/50 px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-forest">Ringkasan Kebutuhan Mitra</h2>
+                  <h2 className="text-base font-semibold text-ink">Ringkasan Kebutuhan Mitra</h2>
                   <p className="mt-0.5 text-xs text-muted">
                     Informasi ini ditampilkan di halaman profil publik pada bagian Peluang Kemitraan.
                   </p>
@@ -341,7 +341,7 @@ export function PartnershipWorkspace({
               <div className="p-5 sm:p-6 space-y-6">
                 {/* Active Tags / Types */}
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  <span className="text-[13px] font-medium text-muted">
                     Jenis Kerja Sama yang Dibutuhkan
                   </span>
                   {currentTags.length > 0 ? (
@@ -365,7 +365,7 @@ export function PartnershipWorkspace({
 
                 {/* Objective / Description */}
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  <span className="text-[13px] font-medium text-muted">
                     Tujuan & Rencana Kolaborasi
                   </span>
                   {form.seekingObjective ? (

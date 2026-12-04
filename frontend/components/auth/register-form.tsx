@@ -128,7 +128,7 @@ export function RegisterForm({
             </>
           )}
         </div>
-        <h2 className="font-display text-2xl sm:text-3xl font-semibold text-forest tracking-tight">
+        <h2 className="text-2xl font-semibold text-ink tracking-[-0.015em] leading-snug">
           {isUmkm
             ? "Bangun identitas bisnis yang lebih kuat."
             : "Temukan bisnis yang layak berkembang bersama."}
@@ -166,7 +166,7 @@ export function RegisterForm({
       <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           <div>
-            <label htmlFor="reg-name" className="block text-xs font-semibold uppercase tracking-wider text-forest/90 mb-2">
+            <label htmlFor="reg-name" className="block text-[13px] font-medium text-ink mb-2">
               Nama Lengkap
             </label>
             <input
@@ -184,9 +184,9 @@ export function RegisterForm({
           </div>
 
           <div>
-            <label htmlFor="reg-entity" className="block text-xs font-semibold uppercase tracking-wider text-forest/90 mb-2">
+            <label htmlFor="reg-entity" className="block text-[13px] font-medium text-ink mb-2">
               {isUmkm ? "Nama Usaha / Brand" : "Nama Organisasi / Perusahaan"}
-              {!isUmkm ? <span className="ml-1 text-muted font-normal lowercase">(opsional)</span> : null}
+              {!isUmkm ? <span className="ml-1 text-muted font-normal">(opsional)</span> : null}
             </label>
             <input
               id="reg-entity"
@@ -204,7 +204,7 @@ export function RegisterForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           <div>
-            <label htmlFor="reg-email" className="block text-xs font-semibold uppercase tracking-wider text-forest/90 mb-2">
+            <label htmlFor="reg-email" className="block text-[13px] font-medium text-ink mb-2">
               Alamat Email
             </label>
             <input
@@ -222,7 +222,7 @@ export function RegisterForm({
           </div>
 
           <div>
-            <label htmlFor="reg-password" className="block text-xs font-semibold uppercase tracking-wider text-forest/90 mb-2">
+            <label htmlFor="reg-password" className="block text-[13px] font-medium text-ink mb-2">
               Kata Sandi
             </label>
             <PasswordInput

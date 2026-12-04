@@ -53,12 +53,12 @@ export function RevenueChart({
   return (
     <figure className={cn("m-0 w-full", className)}>
       <div className="flex items-center justify-between gap-2 border-b border-line/60 pb-2.5">
-        <figcaption className="text-xs font-semibold text-forest uppercase tracking-wider">
+        <figcaption className="text-[13px] font-semibold text-ink">
           Tren Pendapatan {validSeries.length} Bulan Terakhir
         </figcaption>
         <span
           className={cn(
-            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
             isUpward
               ? "bg-emerald-100 text-emerald-800"
               : "bg-amber-100 text-amber-800"
@@ -92,7 +92,7 @@ export function RevenueChart({
               className="group/bar relative flex flex-1 flex-col items-center h-full justify-end"
             >
               {/* Tooltip on hover/focus */}
-              <div className="pointer-events-none absolute -top-8 hidden group-hover/bar:flex z-10 whitespace-nowrap rounded-md bg-forest px-2 py-1 text-[10px] font-medium text-white shadow-md">
+              <div className="pointer-events-none absolute -top-8 hidden group-hover/bar:flex z-10 whitespace-nowrap rounded-md bg-forest px-2 py-1 text-xs font-medium tabular-nums text-white shadow-md">
                 Bulan {index + 1}: Rp{valFormatted} jt
               </div>
 
@@ -110,7 +110,7 @@ export function RevenueChart({
               />
 
               {/* Month label beneath bar */}
-              <span className="mt-2 text-[10px] sm:text-[11px] font-medium text-muted text-center select-none">
+              <span className="mt-2 text-xs font-medium text-muted text-center select-none tabular-nums">
                 <span className="sm:hidden">B{index + 1}</span>
                 <span className="hidden sm:inline">Bln {index + 1}</span>
               </span>
@@ -120,14 +120,14 @@ export function RevenueChart({
       </div>
 
       {/* Legend & range summary */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-2.5 text-[11px] text-muted">
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-line/50 pt-2.5 text-xs text-muted tabular-nums">
         <span className="font-medium">
-          Terendah: <strong className="text-forest">Rp{minFormatted} jt</strong>
+          Terendah: <strong className="font-semibold text-ink">Rp{minFormatted} jt</strong>
         </span>
         <span className="font-medium">
-          Tertinggi: <strong className="text-forest">Rp{maxFormatted} jt</strong>
+          Tertinggi: <strong className="font-semibold text-ink">Rp{maxFormatted} jt</strong>
         </span>
-        <span className="font-medium text-forest/90">
+        <span className="font-medium text-ink">
           Terkini: <strong>Rp{latestFormatted} jt</strong>
         </span>
       </div>

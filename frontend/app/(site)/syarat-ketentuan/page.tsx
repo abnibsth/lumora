@@ -40,7 +40,7 @@ function Hero({
       <Container>
         <div className="max-w-5xl">
           {eyebrow ? <p className="text-sm font-medium text-green">{eyebrow}</p> : null}
-          <h1 className="mt-5 whitespace-pre-line text-balance font-display text-[clamp(2.625rem,11vw,4.5rem)] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
+          <h1 className="mt-5 whitespace-pre-line text-balance text-[clamp(2.75rem,4vw,3.5rem)] font-semibold leading-[1.1] tracking-[-0.02em]">
             {title}
           </h1>
           <p className="mt-7 max-w-2xl text-lg leading-8 text-mint">{description}</p>
@@ -326,7 +326,7 @@ export default function TermsPage() {
             {/* Table of Contents / Sidebar Navigator */}
             <aside className="hidden lg:block sticky top-28 self-start space-y-4">
               <div className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
-                <p className="text-xs font-bold uppercase tracking-wider text-accent mb-3">
+                <p className="text-[13px] font-semibold text-ink mb-3">
                   Daftar Pasal Ketentuan
                 </p>
                 <nav className="space-y-1.5 text-xs text-muted">
@@ -364,7 +364,7 @@ export default function TermsPage() {
                     <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-soft-green text-forest">
                       <sec.icon className="size-5" />
                     </div>
-                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-forest">
+                    <h2 className="text-lg sm:text-xl font-semibold text-ink">
                       {sec.title}
                     </h2>
                   </div>

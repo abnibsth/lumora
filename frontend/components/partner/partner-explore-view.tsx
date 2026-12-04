@@ -116,7 +116,7 @@ export function PartnerExploreView({
             <Compass className="size-3.5" />
             <span>Katalog & Kurasi Bisnis</span>
           </div>
-          <h1 className="mt-2 font-display text-2xl font-semibold text-forest sm:text-3xl">
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.015em] text-ink">
             Jelajahi UMKM Indonesia
           </h1>
           <p className="mt-1 text-sm text-muted">
@@ -248,7 +248,7 @@ export function PartnerExploreView({
       {businesses.length === 0 && !loading && !isPendingTransition ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-line bg-surface py-16 px-4 text-center">
           <SlidersHorizontal className="size-8 text-muted" />
-          <h2 className="mt-3 text-base font-semibold text-forest">
+          <h2 className="mt-3 text-base font-semibold text-ink">
             Tidak ada UMKM yang ditemukan
           </h2>
           <p className="mt-1 text-xs text-muted max-w-sm">
@@ -321,7 +321,7 @@ export function PartnerExploreView({
                     </span>
                   </div>
 
-                  <h3 className="mt-2 font-display text-lg font-semibold text-forest">
+                  <h3 className="mt-2 text-base font-semibold tracking-[-0.01em] text-ink">
                     {biz.name}
                   </h3>
                   <p className="mt-1 line-clamp-2 text-xs text-muted leading-relaxed">

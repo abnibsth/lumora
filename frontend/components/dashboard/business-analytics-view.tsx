@@ -550,7 +550,7 @@ export function BusinessAnalyticsView({
                   <div key={step.stage} className="space-y-1">
                     <div className="flex items-center justify-between text-[13px]">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-[#5C6B63]">
+                        <span className="text-xs tabular-nums text-[#5C6B63]">
                           0{idx + 1}
                         </span>
                         <span className="font-medium text-[#172720]">{step.stage}</span>

@@ -338,7 +338,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
           />
         ) : (
           <Card className="gap-3 border-line/60 p-5 shadow-none">
-            <h2 className="text-lg font-semibold text-forest">Pilih profil untuk dikelola</h2>
+            <h2 className="text-lg font-semibold text-ink">Pilih profil untuk dikelola</h2>
             <p className="text-sm leading-6 text-muted">
               {profilesError || "Pilih bisnis pada menu di atas. Jika belum ada, mulai dari Profil Bisnis; semua bagian akan memakai draft yang sama."}
             </p>
@@ -412,7 +412,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
         />
       </div>
     ) : null}
-    <div hidden={view !== "settings"}><h1 className="text-2xl font-semibold text-forest">Pengaturan Akun</h1><AccountSettings user={accountUser} onUserChange={setAccountUser} /></div>
+    <div hidden={view !== "settings"}><h1 className="text-2xl font-semibold tracking-[-0.015em] text-ink">Pengaturan Akun</h1><AccountSettings user={accountUser} onUserChange={setAccountUser} /></div>
     {preview ? <BusinessProfilePreview business={preview.business} unsaved={preview.unsaved} onClose={() => setPreview(null)} /> : null}
     {editor.pendingDiscard ? <WorkspaceConfirmation title="Buang perubahan yang belum disimpan?" description="Perubahan pada editor akan hilang. Profil yang sudah tersimpan tidak berubah." confirmLabel="Buang perubahan" cancelLabel="Lanjutkan mengedit" onConfirm={editor.acceptDiscard} onCancel={editor.cancelDiscard} /> : null}
     {archiveTarget ? <WorkspaceConfirmation title={`Arsipkan ${archiveTarget.name}?`} description="Profil hilang dari publik dan dashboard. Saat ini belum ada pemulihan arsip." confirmLabel="Ya, arsipkan" pending={acting} onConfirm={() => { void archive(); }} onCancel={() => setArchiveTarget(null)} /> : null}

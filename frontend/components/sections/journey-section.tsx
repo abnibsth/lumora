@@ -103,7 +103,7 @@ export function JourneySection({
                       aria-hidden="true"
                       className="absolute top-8 sm:top-10 -left-[7px] h-3.5 w-3.5 rounded-full border-2 border-surface bg-forest shadow-xs"
                     />
-                    <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-accent">
+                    <span className="text-2xl font-semibold tabular-nums text-ink">
                       {milestone.year}
                     </span>
                     <h3 className="mt-2 text-lg sm:text-xl font-semibold text-ink tracking-tight">
