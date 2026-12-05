@@ -39,9 +39,10 @@ export function AIDraftPanel({
       setMessage(
         result.code === "rate_limited"
           ? "Batas penggunaan AI tercapai. Tunggu sebelum mencoba lagi."
-          : result.code === "ai_unavailable"
-          ? "Layanan AI belum tersedia. Coba lagi nanti."
-          : result.error || "Draft AI gagal dibuat."
+          : result.error ||
+            (result.code === "ai_unavailable"
+              ? "Layanan AI belum tersedia. Coba lagi nanti."
+              : "Draft AI gagal dibuat.")
       );
       return;
     }

@@ -5,6 +5,7 @@ const BACKEND_URL =
   "https://lumora-backend-production-ed55.up.railway.app";
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   async redirects() {
     return [
       {
