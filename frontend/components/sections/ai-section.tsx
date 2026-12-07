@@ -1,62 +1,128 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import Image from "next/image";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, Check, Copy, RotateCcw, Square } from "lucide-react";
 import { Reveal, StaggerContainer, StaggerItem } from "@/components/ui/section";
 import { Container } from "@/components/ui/container";
-import { aiSection } from "@/data/landing";
+import { AiMarkdown } from "@/components/dashboard/ai-markdown";
 import { SECTION_IDS } from "@/lib/constants";
 import type { HomepageContent } from "@/types/homepage";
 
-const prompts = ["Ceritakan bisnis saya", "Buat Business Model Canvas", "Cari bisnis"] as const;
-type Prompt = (typeof prompts)[number];
+const STARTER_PROMPTS = [
+  "Ceritakan bisnis saya",
+  "Buat Business Model Canvas",
+  "Cari bisnis",
+] as const;
 
-function AiAvatar() {
-  return (
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-forest font-display text-sm font-semibold text-green" aria-hidden="true">
-      L
-    </span>
-  );
-}
+type StarterPrompt = (typeof STARTER_PROMPTS)[number];
 
-function TypingIndicator() {
+const AI_CAPABILITIES = [
+  "Susun profil dan cerita usaha",
+  "Kembangkan Business Model Canvas",
+  "Persiapkan kebutuhan kemitraan",
+] as const;
+
+const DEFAULT_HEADING = "Asisten untuk mengembangkan bisnismu.";
+const DEFAULT_DESCRIPTION =
+  "Dari menyusun profil usaha, mengembangkan model bisnis, hingga mempersiapkan peluang kemitraan. Mulai dengan percakapan sederhana bersama Lumora AI.";
+const DEFAULT_GUARDRAIL_TITLE = "Keputusan tetap ada di tanganmu.";
+const DEFAULT_GUARDRAIL_DESCRIPTION =
+  "Lumora AI membantu mengolah dan menyusun informasi usaha, tetapi tidak menentukan kelayakan bisnis atau memberikan rekomendasi investasi.";
+
+function LumoraAssistantSymbol({ size = 24 }: { size?: number }) {
   return (
-    <div className="flex items-end gap-2" role="status" aria-label="LUMORA AI sedang menulis">
-      <AiAvatar />
-      <div className="flex h-10 items-center gap-1.5 rounded-[15px] rounded-bl-sm bg-soft-green px-4">
-        {[0, 1, 2].map((dot) => (
-          <span key={dot} className="h-1.5 w-1.5 rounded-full bg-forest/55 motion-safe:animate-pulse" style={{ animationDelay: `${dot * 140}ms` }} />
-        ))}
-      </div>
-    </div>
+    <Image
+      src="/img/logo-symbol.png"
+      alt="LUMORA"
+      width={size}
+      height={size}
+      className="shrink-0 object-contain"
+      style={{ width: size, height: size }}
+    />
   );
 }
 
 export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
   const [input, setInput] = useState("");
-
   const [typing, setTyping] = useState(false);
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
+  const [messages, setMessages] = useState<
+    { id: string; role: "user" | "assistant"; content: string }[]
+  >([]);
   const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const controllerRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => () => controllerRef.current?.abort(), []);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const stickToBottomRef = useRef(true);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.abort();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Auto-grow composer textarea cleanly up to 120px
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [input]);
+
+  // Respect visitor reading position: only scroll when already near bottom
   useEffect(() => {
     const element = scrollRef.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element || !stickToBottomRef.current) return;
+    element.scrollTop = element.scrollHeight;
   }, [messages, typing]);
+
+  function handleScroll() {
+    const element = scrollRef.current;
+    if (!element) return;
+    const distanceFromBottom =
+      element.scrollHeight - element.scrollTop - element.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < 72;
+  }
 
   async function sendMessage(text: string) {
     if (controllerRef.current || !text.trim()) return;
-    const history = [...messages.filter((m) => m.content.trim()), { role: "user" as const, content: text.trim() }].slice(-15);
+    const trimmed = text.trim();
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      role: "user" as const,
+      content: trimmed,
+    };
+    const assistantId = `a-${Date.now() + 1}`;
+    const nextHistory = [
+      ...messages.filter((m) => m.content.trim()),
+      userMsg,
+    ].slice(-15);
+    const apiMessages = nextHistory.map(({ role, content: msgContent }) => ({
+      role,
+      content: msgContent,
+    }));
+
     const controller = new AbortController();
     controllerRef.current = controller;
-    setMessages([...history, { role: "assistant", content: "" }]);
+    stickToBottomRef.current = true;
+
+    setMessages([
+      ...nextHistory,
+      { id: assistantId, role: "assistant", content: "" },
+    ]);
     setInput("");
     setError("");
     setTyping(true);
+
     let reply = "";
     let finished = false;
+
     function append(chunk: string) {
       if (finished) return;
       reply += chunk;
@@ -70,43 +136,64 @@ export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
         reply = reply.slice(0, 6000);
         finished = true;
       }
-      setMessages([...history, { role: "assistant", content: reply }]);
+      setMessages([
+        ...nextHistory,
+        { id: assistantId, role: "assistant", content: reply },
+      ]);
     }
+
     try {
-      const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: history }), signal: controller.signal });
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: apiMessages }),
+        signal: controller.signal,
+      });
       if (!response.ok) {
         const data = await response.json();
         throw new Error(data.message || "AI tidak dapat menjawab saat ini.");
       }
       if (response.headers.get("content-type")?.includes("application/json")) {
         const data = await response.json();
-        const content = data?.choices?.[0]?.message?.content;
-        if (typeof content === "string") append(content);
+        const responseContent = data?.choices?.[0]?.message?.content;
+        if (typeof responseContent === "string") append(responseContent);
       } else {
         if (!response.body) throw new Error("Tidak ada respons dari AI.");
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+
         function consume(line: string) {
           if (finished || !line.startsWith("data:")) return;
           const payload = line.slice(5).trim();
           if (!payload) return;
-          if (payload === "[DONE]") { finished = true; return; }
+          if (payload === "[DONE]") {
+            finished = true;
+            return;
+          }
           const data = JSON.parse(payload);
-          if (data.error) throw new Error("Provider AI mengalami kesalahan saat menjawab.");
+          if (data.error) {
+            throw new Error("Provider AI mengalami kesalahan saat menjawab.");
+          }
           const choice = data?.choices?.[0];
-          const content = choice?.delta?.content;
-          if (typeof content === "string") append(content);
+          const deltaContent = choice?.delta?.content;
+          if (typeof deltaContent === "string") append(deltaContent);
           if (choice?.finish_reason) finished = true;
         }
+
         try {
           while (!finished) {
             const { done, value } = await reader.read();
-            buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+            buffer += done
+              ? decoder.decode()
+              : decoder.decode(value, { stream: true });
             const lines = buffer.split("\n");
             buffer = lines.pop() || "";
             lines.forEach((line) => consume(line.trimEnd()));
-            if (done) { if (buffer) consume(buffer.trimEnd()); break; }
+            if (done) {
+              if (buffer) consume(buffer.trimEnd());
+              break;
+            }
           }
         } finally {
           await reader.cancel().catch(() => {});
@@ -114,80 +201,356 @@ export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
           if (finished) controller.abort();
         }
       }
-      if (!reply.trim()) throw new Error("AI belum mengirim jawaban. Silakan coba lagi.");
+      if (!reply.trim()) {
+        throw new Error("AI belum mengirim jawaban. Silakan coba lagi.");
+      }
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Koneksi terputus. Coba lagi.");
-      if (!reply) setMessages(history);
+      if (!controller.signal.aborted) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Koneksi terputus. Coba lagi."
+        );
+      }
+      if (!reply) setMessages(nextHistory);
     } finally {
       controllerRef.current = null;
       setTyping(false);
     }
   }
-  const runPrompt = (prompt: Prompt) => { void sendMessage(prompt); };
-  const submitMessage = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); void sendMessage(input); };
+
+  function handleReset() {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setMessages([]);
+    setError("");
+    setTyping(false);
+    setInput("");
+    textareaRef.current?.focus();
+  }
+
+  async function handleCopy(messageId: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(messageId);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedId((prev) => (prev === messageId ? null : prev));
+      }, 2000);
+    } catch {
+      // Ignore clipboard permission errors cleanly
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void sendMessage(input);
+    }
+  }
+
+  const runPrompt = (prompt: StarterPrompt) => {
+    void sendMessage(prompt);
+  };
+
+  const submitMessage = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void sendMessage(input);
+  };
 
   if (content && !content.visible) {
     return null;
   }
 
-  const eyebrow = content?.eyebrow || aiSection.eyebrow;
-  const heading = content?.heading || aiSection.heading;
-  const description = content?.description || aiSection.description;
-  const guardrailTitle = content?.guardrailTitle || "Batas yang kami jaga";
+  const eyebrow = content?.eyebrow || "Lumora AI";
+  const heading = content?.heading || DEFAULT_HEADING;
+  const description = content?.description || DEFAULT_DESCRIPTION;
+  const guardrailTitle = content?.guardrailTitle || DEFAULT_GUARDRAIL_TITLE;
   const guardrailDescription =
-    content?.guardrailDescription ||
-    "LUMORA tidak memberikan rekomendasi investasi atau menentukan kelayakan sebuah usaha.";
+    content?.guardrailDescription || DEFAULT_GUARDRAIL_DESCRIPTION;
+
+  const hasConversation = messages.length > 0;
+  const canSend = !typing && Boolean(input.trim());
 
   return (
     <section id={SECTION_IDS.ai} className="home-ai">
-      <Container>
-        <div className="grid gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:items-start lg:gap-20">
-          <StaggerContainer className="lg:sticky lg:top-28" stagger={0.08}>
-            <StaggerItem><p className="text-[13px] font-medium text-muted">{eyebrow}</p></StaggerItem>
-            <StaggerItem><h2 className="mt-3 text-section font-semibold text-balance text-ink">{heading}</h2></StaggerItem>
-            <StaggerItem><p className="mt-6 max-w-lg text-base leading-8 text-muted">{description}</p></StaggerItem>
+      <Container className="max-w-[1200px]">
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,42fr)_minmax(0,58fr)] lg:items-start lg:gap-14 xl:gap-16">
+          {/* Left Column (~42%): Product Story, Capabilities & Guardrail */}
+          <StaggerContainer className="min-w-0 lg:sticky lg:top-28" stagger={0.07}>
             <StaggerItem>
-              <div className="mt-8 border-t border-line pt-6">
-                <p className="text-sm font-semibold text-ink">{guardrailTitle}</p>
-                <p className="mt-2 text-sm leading-6 text-muted">{guardrailDescription}</p>
+              <p className="text-[13px] font-medium text-[#6B7280]">{eyebrow}</p>
+            </StaggerItem>
+
+            <StaggerItem>
+              <h2 className="mt-3 text-balance text-[#171717]">{heading}</h2>
+            </StaggerItem>
+
+            <StaggerItem>
+              <p className="mt-5 max-w-lg text-[15.5px] font-normal leading-[1.7] text-[#52525B]">
+                {description}
+              </p>
+            </StaggerItem>
+
+            <StaggerItem>
+              <ul className="mt-6 space-y-2.5">
+                {AI_CAPABILITIES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex items-center gap-2.5 text-sm font-medium text-[#171717]"
+                  >
+                    <Check
+                      className="size-4 shrink-0 text-[#123C30]"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </StaggerItem>
+
+            <StaggerItem>
+              <div className="mt-8 border-t border-[#D8D8CF] pt-6">
+                <p className="text-sm font-semibold text-[#171717]">
+                  {guardrailTitle}
+                </p>
+                <p className="mt-1.5 text-[13.5px] leading-[1.65] text-[#6B7280]">
+                  {guardrailDescription}
+                </p>
               </div>
             </StaggerItem>
           </StaggerContainer>
 
+          {/* Right Column (~58%): Compact Embedded Lumora AI Workspace */}
+          <Reveal distance={24} scale={0.99} delay={0.06} className="min-w-0">
+            <div className="flex h-[520px] flex-col overflow-hidden rounded-xl border border-[#E4E7E5] bg-white shadow-[0_1px_3px_rgba(18,60,48,0.05)] sm:h-[560px]">
+              {/* Clean Header */}
+              <div className="flex h-15 shrink-0 items-center justify-between gap-3 border-b border-[#E4E7E5] px-5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <LumoraAssistantSymbol size={24} />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold leading-tight text-[#171717]">
+                      Lumora AI
+                    </p>
+                    <p className="truncate text-xs text-[#6B7280]">
+                      Asisten bisnis UMKM
+                    </p>
+                  </div>
+                </div>
 
-          <Reveal distance={30} scale={0.98} delay={0.08}>
-            <div className="overflow-hidden rounded-[18px] border border-line bg-surface shadow-[0_18px_60px_rgba(13,45,35,0.08)]">
-              <div className="flex min-h-16 items-center justify-between border-b border-line px-5 py-3 sm:px-6">
-                <div className="flex items-center gap-3"><AiAvatar /><div><p className="text-sm font-semibold text-ink">LUMORA AI</p><p className="text-xs text-muted">Asisten Bisnis</p></div></div>
-                <div className="flex items-center gap-2 text-xs font-medium text-muted"><span className="h-2 w-2 rounded-full bg-green ring-2 ring-green/20" />{typing ? "Menjawab…" : "Chat AI"}</div>
+                {hasConversation ? (
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#E4E7E5] bg-white px-2.5 text-xs font-medium text-[#6B7280] transition-colors hover:text-[#171717] focus-visible:outline-2 focus-visible:outline-[#123C30]"
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    <span>Chat Baru</span>
+                  </button>
+                ) : null}
               </div>
 
-              <>
-                  <div ref={scrollRef} className="lumora-chat-scroll h-[min(28rem,55dvh)] min-h-[22rem] space-y-5 overflow-y-auto px-4 py-5 sm:h-[28rem] sm:px-6 lg:h-[24rem]" role="log" aria-label="Percakapan LUMORA AI" aria-live="polite" aria-busy={typing}>
-                    {!messages.length ? <div className="flex items-start gap-2"><AiAvatar /><p className="rounded-2xl bg-soft-green px-4 py-3 text-sm leading-6 text-ink">Halo! Saya LUMORA AI. Ceritakan usahamu atau tanyakan bantuan yang kamu perlukan.</p></div> : null}
-                    {messages.filter((message) => message.content).map((message, index) => <div key={index} className={`flex items-start gap-2 ${message.role === "user" ? "justify-end" : ""}`}>
-                      {message.role === "assistant" ? <AiAvatar /> : null}
-                      <p className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-6 ${message.role === "user" ? "bg-forest text-surface" : "bg-soft-green text-ink"}`}>{message.content}</p>
-                    </div>)}
-                    {typing && !messages.at(-1)?.content ? <TypingIndicator /> : null}
-                    {error ? <p role="alert" className="rounded-xl border border-line-strong p-3 text-sm text-ink">{error}</p> : null}
-                  </div>
-                  <div className="border-t border-line px-4 py-4 sm:px-6">
-                    <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-3" aria-label="Saran pertanyaan">
-                      {prompts.map((prompt) => <button id={`ai-prompt-${prompts.indexOf(prompt) + 1}`} key={prompt} type="button" onClick={() => runPrompt(prompt)} disabled={typing} className="min-h-9 shrink-0 rounded-full border border-line bg-background px-3 text-xs font-medium text-forest hover:border-forest disabled:opacity-50">{prompt}</button>)}
+              {/* Independently Scrollable Conversation Body */}
+              <div
+                ref={scrollRef}
+                onScroll={handleScroll}
+                className="lumora-chat-scroll flex-1 overflow-y-auto overflow-x-hidden px-5 py-5"
+                role="log"
+                aria-label="Percakapan Lumora AI"
+                aria-live="polite"
+                aria-busy={typing}
+              >
+                <div className="space-y-6">
+                  {/* Initial Welcome + Contextual Starter Suggestions (initial state only) */}
+                  {!hasConversation ? (
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 shrink-0">
+                        <LumoraAssistantSymbol size={24} />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-4">
+                        <p className="text-[15px] leading-[1.7] text-[#171717]">
+                          Halo! Saya Lumora AI. Ceritakan usahamu atau tanyakan
+                          bantuan yang kamu perlukan untuk menyusun profil,
+                          Business Model Canvas, atau rencana kemitraan.
+                        </p>
+
+                        <div
+                          className="flex flex-wrap gap-2"
+                          aria-label="Saran pertanyaan"
+                        >
+                          {STARTER_PROMPTS.map((prompt, index) => (
+                            <button
+                              id={`ai-prompt-${index + 1}`}
+                              key={prompt}
+                              type="button"
+                              onClick={() => runPrompt(prompt)}
+                              disabled={typing}
+                              className="inline-flex h-9 items-center rounded-lg border border-[#E4E7E5] bg-[#F7F8F5] px-3 text-[13px] font-medium text-[#171717] transition-colors hover:border-[#123C30]/40 hover:bg-white focus-visible:outline-2 focus-visible:outline-[#123C30] disabled:opacity-50"
+                            >
+                              {prompt}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                    <form onSubmit={submitMessage} className="flex items-center gap-2 rounded-[14px] border border-line-strong bg-surface p-1.5 pl-4 focus-within:border-forest">
-                      <label htmlFor="lumora-chat-input" className="sr-only">Tanyakan tentang bisnismu</label>
-                      <input id="lumora-chat-input" maxLength={2000} value={input} onChange={(event) => setInput(event.target.value)} placeholder="Tanyakan tentang bisnismu..." className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted" />
-                      {typing ? <button id="lumora-chat-stop" type="button" onClick={() => controllerRef.current?.abort()} className="min-h-11 rounded-xl bg-forest px-3 text-sm text-white">Hentikan</button> : <button id="lumora-chat-send" type="submit" disabled={!input.trim()} aria-label="Kirim pesan" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-forest text-white disabled:opacity-50">↑</button>}
-                    </form>
-                    <p className="mt-2 text-xs text-muted">Jawaban AI bisa keliru. Periksa sebelum digunakan. Percakapan tidak disimpan setelah halaman dimuat ulang.</p>
-                  </div>
-              </>
+                  ) : null}
+
+                  {/* Active Messages */}
+                  {messages.map((message, index) => {
+                    if (message.role === "user") {
+                      return (
+                        <div key={message.id} className="flex justify-end">
+                          <p className="max-w-[82%] break-words whitespace-pre-wrap rounded-xl bg-[#E9EFEB] px-4 py-2.5 text-[14.5px] leading-[1.65] text-[#171717]">
+                            {message.content}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    const isStreamingCurrent =
+                      typing && index === messages.length - 1;
+
+                    return (
+                      <div
+                        key={message.id}
+                        className="flex items-start gap-3"
+                      >
+                        <div className="mt-0.5 shrink-0">
+                          <LumoraAssistantSymbol size={24} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          {isStreamingCurrent && !message.content ? (
+                            <div
+                              role="status"
+                              className="flex items-center gap-2 py-0.5 text-sm text-[#6B7280]"
+                            >
+                              <span className="inline-block size-1.5 rounded-full bg-[#123C30] motion-safe:animate-pulse" />
+                              <span>Menyusun jawaban...</span>
+                            </div>
+                          ) : (
+                            <>
+                              <AiMarkdown content={message.content} />
+                              {!isStreamingCurrent && message.content.trim() ? (
+                                <div className="pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopy(message.id, message.content)
+                                    }
+                                    aria-label={
+                                      copiedId === message.id
+                                        ? "Jawaban disalin"
+                                        : "Salin jawaban"
+                                    }
+                                    title={
+                                      copiedId === message.id
+                                        ? "Disalin"
+                                        : "Salin jawaban"
+                                    }
+                                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-[#6B7280] transition-colors hover:bg-[#F7F8F5] hover:text-[#171717] focus-visible:outline-2 focus-visible:outline-[#123C30]"
+                                  >
+                                    {copiedId === message.id ? (
+                                      <>
+                                        <Check
+                                          className="size-3.5 text-[#123C30]"
+                                          aria-hidden="true"
+                                        />
+                                        <span className="text-[#123C30]">
+                                          Disalin
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy
+                                          className="size-3.5"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Salin</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {error ? (
+                    <p
+                      role="alert"
+                      className="rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-sm text-red-800"
+                    >
+                      {error}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Anchored Bottom Composer */}
+              <div className="shrink-0 border-t border-[#E4E7E5] bg-white px-4 pb-3.5 pt-3 sm:px-5">
+                <form
+                  onSubmit={submitMessage}
+                  className="flex items-end gap-2 rounded-[10px] border border-[#E4E7E5] bg-white px-3.5 py-2 transition-colors focus-within:border-[#123C30] focus-within:ring-2 focus-within:ring-[#123C30]/10"
+                >
+                  <label htmlFor="lumora-chat-input" className="sr-only">
+                    Tanyakan sesuatu tentang bisnismu
+                  </label>
+                  <textarea
+                    ref={textareaRef}
+                    id="lumora-chat-input"
+                    rows={1}
+                    maxLength={2000}
+                    value={input}
+                    disabled={typing}
+                    onChange={(event) => setInput(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder="Tanyakan sesuatu tentang bisnismu..."
+                    className="max-h-[120px] min-h-[28px] min-w-0 flex-1 resize-none bg-transparent py-1 text-[14.5px] leading-[1.55] text-[#171717] placeholder:text-[#6B7280]/80 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                  {typing ? (
+                    <button
+                      id="lumora-chat-stop"
+                      type="button"
+                      onClick={() => controllerRef.current?.abort()}
+                      aria-label="Hentikan jawaban AI"
+                      title="Hentikan jawaban"
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-[#E4E7E5] bg-white text-[#171717] transition-colors hover:bg-[#F7F8F5] focus-visible:outline-2 focus-visible:outline-[#123C30]"
+                    >
+                      <Square className="size-3.5 fill-current" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button
+                      id="lumora-chat-send"
+                      type="submit"
+                      disabled={!canSend}
+                      aria-label="Kirim pesan"
+                      title="Kirim pesan (Enter)"
+                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#123C30] text-white transition-colors hover:bg-[#0D2E25] focus-visible:outline-2 focus-visible:outline-[#123C30] disabled:cursor-not-allowed disabled:bg-[#E4E7E5] disabled:text-[#9CA3AF]"
+                    >
+                      <ArrowUp className="size-4" aria-hidden="true" />
+                    </button>
+                  )}
+                </form>
+
+                <p className="mt-2 text-xs leading-relaxed text-[#6B7280]">
+                  Jawaban AI bisa keliru. Periksa sebelum digunakan · Percakapan
+                  tidak disimpan setelah halaman dimuat ulang.
+                </p>
+              </div>
             </div>
+
+            {/* Organized Privacy & Usage Notice directly beneath chat container */}
+            <p className="mt-3 px-1 text-xs leading-relaxed text-[#6B7280]">
+              Pesan dikirim ke penyedia AI untuk menghasilkan jawaban. Hindari
+              membagikan kata sandi atau informasi sensitif.
+            </p>
           </Reveal>
         </div>
-        <p className="mt-4 text-xs leading-5 text-muted lg:ml-[calc(40%+2.5rem)]">Pesan dikirim ke penyedia AI untuk menghasilkan jawaban. Hindari membagikan kata sandi atau informasi sensitif. LUMORA AI tidak menentukan kelayakan sebuah bisnis.</p>
       </Container>
     </section>
   );

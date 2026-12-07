@@ -366,22 +366,141 @@ export async function uploadMediaApi(
   }
 }
 
+export interface DraftProfileOptions {
+  mode?: "auto" | "chat" | "draft";
+  stream?: boolean;
+  signal?: AbortSignal;
+  onDelta?: (chunk: string) => void;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
+  businessContext?: {
+    name?: string;
+    category?: string;
+    location?: string;
+    foundedYear?: string;
+    description?: string;
+    story?: string;
+    milestonesCount?: number;
+    bmcCount?: number;
+    seeking?: string;
+    seekingObjective?: string;
+  };
+}
+
 export async function draftProfileApi(
   narrative: string,
-): Promise<ApiActionResult & { draft?: AIDraftProfile }> {
+  options?: DraftProfileOptions,
+): Promise<
+  ApiActionResult & {
+    responseType?: "answer" | "draft";
+    reply?: string;
+    draft?: AIDraftProfile | null;
+    aborted?: boolean;
+    streamed?: boolean;
+  }
+> {
   try {
     const res = await fetch("/api/ai/draft-profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ narrative }),
+      signal: options?.signal,
+      body: JSON.stringify({
+        narrative,
+        mode: options?.mode ?? "auto",
+        stream: options?.stream ?? false,
+        history: options?.history,
+        businessContext: options?.businessContext,
+      }),
     });
-    const data = (await res.json()) as AIDraftProfile | ApiErrorResponse;
-    if (!res.ok) {
-      return { ok: false, ...getApiError(data, "Draf AI gagal dibuat.") };
+
+    const contentType = res.headers.get("content-type") || "";
+
+    if (res.ok && contentType.includes("text/event-stream") && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let accumulated = "";
+      let streamError: string | null = null;
+
+      const handleLine = (line: string) => {
+        if (!line.startsWith("data:")) return;
+        const payload = line.slice(5).trim();
+        if (!payload) return;
+        try {
+          const event = JSON.parse(payload) as {
+            type?: "delta" | "done" | "error";
+            text?: string;
+            message?: string;
+          };
+          if (event.type === "delta" && typeof event.text === "string" && event.text) {
+            accumulated += event.text;
+            options?.onDelta?.(event.text);
+          } else if (event.type === "error") {
+            streamError = event.message || "Respons AI terputus. Silakan coba lagi.";
+          }
+        } catch {
+          // Ignore malformed keep-alive frames
+        }
+      };
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            handleLine(line.trimEnd());
+          }
+          if (done) {
+            if (buffer.trim()) handleLine(buffer.trimEnd());
+            break;
+          }
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+
+      if (streamError && !accumulated.trim()) {
+        return { ok: false, error: streamError };
+      }
+
+      return {
+        ok: true,
+        responseType: "answer",
+        reply: accumulated,
+        draft: null,
+        streamed: true,
+      };
     }
-    return { ok: true, draft: data as AIDraftProfile };
-  } catch {
+
+    const data = (await res.json()) as
+      | { responseType?: "answer" | "draft"; reply?: string; draft?: AIDraftProfile | null }
+      | AIDraftProfile
+      | ApiErrorResponse;
+    if (!res.ok) {
+      return { ok: false, ...getApiError(data as ApiErrorResponse, "Lumora AI gagal memproses permintaan.") };
+    }
+    if ("responseType" in data && data.responseType) {
+      return {
+        ok: true,
+        responseType: data.responseType,
+        reply: data.reply,
+        draft: data.draft ?? null,
+        streamed: false,
+      };
+    }
+    return {
+      ok: true,
+      responseType: "draft",
+      draft: data as AIDraftProfile,
+      streamed: false,
+    };
+  } catch (err) {
+    if (options?.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+      return { ok: false, aborted: true, error: "Pembuatan respons dihentikan." };
+    }
     return { ok: false, error: "Gagal terhubung ke layanan Lumora AI." };
   }
 }

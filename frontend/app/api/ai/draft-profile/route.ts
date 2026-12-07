@@ -14,16 +14,27 @@ export const maxDuration = 60;
 
 const draftBuckets = new Map<string, { count: number; expires: number }>();
 
-const ALLOWED_SEEKING = [
-  "Modal Ekspansi",
-  "Mitra Distribusi",
-  "Mitra Teknologi",
-  "Mitra Pemasaran",
-  "Mitra Peralatan",
-  "Mentor Pendamping",
-] as const;
+type AssistantMode = "auto" | "chat" | "draft";
 
-const SYSTEM_INSTRUCTION = `Kamu adalah LUMORA AI, asisten bisnis cerdas untuk UMKM Indonesia pada platform LUMORA.
+interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+interface ActiveBusinessContext {
+  name?: string;
+  category?: string;
+  location?: string;
+  foundedYear?: string;
+  description?: string;
+  story?: string;
+  milestonesCount?: number;
+  bmcCount?: number;
+  seeking?: string;
+  seekingObjective?: string;
+}
+
+const DRAFT_SYSTEM_INSTRUCTION = `Kamu adalah LUMORA AI, asisten bisnis cerdas untuk UMKM Indonesia pada platform LUMORA.
 Tugas: Dari fakta dan narasi yang diberikan pemilik usaha, susun draf profil usaha terstruktur, perjalanan usaha (milestones), Business Model Canvas (BMC), serta kebutuhan kemitraan.
 
 Keluarkan HANYA format JSON valid (tanpa penjelasan tambahan di luar JSON) dengan struktur persis berikut:
@@ -68,6 +79,40 @@ Aturan Wajib:
 4. Label BMC harus menggunakan bahasa Indonesia baku seperti di atas.
 5. "foundedYear" harus angka tahun (misal: 2021), atau 0 jika tidak ada di narasi.
 6. Berikan 2-4 saran konstruktif pada array "suggestions".`;
+
+function buildChatSystemInstruction(ctx?: ActiveBusinessContext): string {
+  const summaryLines: string[] = [];
+  if (ctx?.name) summaryLines.push(`- Nama usaha aktif: ${ctx.name}`);
+  if (ctx?.category) summaryLines.push(`- Kategori: ${ctx.category}`);
+  if (ctx?.location) summaryLines.push(`- Lokasi: ${ctx.location}`);
+  if (ctx?.foundedYear) summaryLines.push(`- Tahun berdiri: ${ctx.foundedYear}`);
+  if (ctx?.description) summaryLines.push(`- Deskripsi saat ini: ${ctx.description.slice(0, 220)}`);
+  if (ctx?.story) summaryLines.push(`- Cuplikan cerita usaha: ${ctx.story.slice(0, 260)}`);
+  if (typeof ctx?.milestonesCount === "number") {
+    summaryLines.push(`- Jumlah milestone perjalanan terisi: ${ctx.milestonesCount}`);
+  }
+  if (typeof ctx?.bmcCount === "number") {
+    summaryLines.push(`- Jumlah blok BMC terisi: ${ctx.bmcCount} dari 9`);
+  }
+  if (ctx?.seeking) summaryLines.push(`- Kemitraan yang dicari: ${ctx.seeking}`);
+  if (ctx?.seekingObjective) {
+    summaryLines.push(`- Tujuan kemitraan: ${ctx.seekingObjective.slice(0, 200)}`);
+  }
+
+  const contextBlock =
+    summaryLines.length > 0
+      ? `\nKonteks profil bisnis yang sedang dibuka pengguna:\n${summaryLines.join("\n")}\n`
+      : "";
+
+  return `Kamu adalah LUMORA AI, asisten bisnis interaktif di dalam dashboard UMKM LUMORA.
+Tugasmu:
+1. Menjawab pertanyaan pengguna secara ramah, ringkas, spesifik, dan praktis dalam bahasa Indonesia dengan mengikuti alur percakapan sebelumnya.
+2. Membantu diskusi seputar profil bisnis, cerita usaha, Business Model Canvas (BMC), strategi pemasaran, operasional UMKM, serta persiapan kemitraan.
+3. Jika pengguna meminta bantuan menyusun cerita usaha, BMC, atau profil bisnis, pandu mereka secara bertahap atau tanyakan fakta konkret yang dibutuhkan.
+4. Jelaskan bahwa kamu tidak langsung mengubah atau menyimpan form tanpa konfirmasi tombol "Terapkan ke form".
+5. Jangan pernah mengarang angka finansial (omzet, laba, valuasi). Gunakan struktur yang mudah dibaca: paragraf singkat, daftar poin (- atau 1.), dan penekanan seperlunya.
+${contextBlock}`;
+}
 
 function sanitizeDraft(raw: Partial<AIDraftProfile>): AIDraftProfile {
   const currentYear = new Date().getFullYear();
@@ -138,9 +183,10 @@ function sanitizeDraft(raw: Partial<AIDraftProfile>): AIDraftProfile {
     foundedYear: year,
     owner: {
       name: typeof raw.owner?.name === "string" ? raw.owner.name.trim() : "",
-      role: typeof raw.owner?.role === "string" && raw.owner.role.trim()
-        ? raw.owner.role.trim()
-        : "Pemilik Usaha",
+      role:
+        typeof raw.owner?.role === "string" && raw.owner.role.trim()
+          ? raw.owner.role.trim()
+          : "Pemilik Usaha",
       bio: typeof raw.owner?.bio === "string" ? raw.owner.bio.trim() : "",
     },
     milestones,
@@ -160,37 +206,54 @@ function extractRawMessageText(payload: unknown): string {
   const choices = (payload as { choices?: unknown }).choices;
   if (!Array.isArray(choices) || choices.length === 0) return "";
 
-  const message = (choices[0] as { message?: Record<string, unknown> })?.message;
-  if (!message) return "";
+  const first = choices[0] as {
+    message?: Record<string, unknown>;
+    text?: unknown;
+  };
+  const message = first?.message;
 
-  const content = message.content;
-  if (typeof content === "string" && content.trim()) {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    const joined = content
-      .map((part) => {
-        if (typeof part === "string") return part;
-        if (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string") {
-          return (part as { text: string }).text;
-        }
-        return "";
-      })
-      .join("\n")
-      .trim();
-    if (joined) return joined;
+  if (message) {
+    const content = message.content;
+    if (typeof content === "string" && content.trim()) {
+      return content;
+    }
+    if (Array.isArray(content)) {
+      const joined = content
+        .map((part) => {
+          if (typeof part === "string") return part;
+          if (
+            part &&
+            typeof part === "object" &&
+            typeof (part as { text?: unknown }).text === "string"
+          ) {
+            return (part as { text: string }).text;
+          }
+          return "";
+        })
+        .join("\n")
+        .trim();
+      if (joined) return joined;
+    }
+
+    const reasoning = message.reasoning_content;
+    if (typeof reasoning === "string" && reasoning.trim()) {
+      return reasoning;
+    }
   }
 
-  const reasoning = message.reasoning_content;
-  if (typeof reasoning === "string" && reasoning.trim()) {
-    return reasoning;
+  if (typeof first?.text === "string" && first.text.trim()) {
+    return first.text;
   }
+
   return "";
 }
 
+function stripThinking(rawText: string): string {
+  return rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
 function parseJsonObjectFromLLM(rawText: string): Partial<AIDraftProfile> | null {
-  // Strip <think>...</think> blocks emitted by reasoning models
-  const stripped = rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const stripped = stripThinking(rawText);
   const candidates: string[] = [];
 
   const fencedMatches = stripped.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi);
@@ -200,7 +263,6 @@ function parseJsonObjectFromLLM(rawText: string): Partial<AIDraftProfile> | null
     }
   }
 
-  // Scan balanced top-level JSON objects so braces in prose don't break parsing
   let depth = 0;
   let inString = false;
   let escapeNext = false;
@@ -256,268 +318,127 @@ function parseJsonObjectFromLLM(rawText: string): Partial<AIDraftProfile> | null
   return null;
 }
 
-const CATEGORY_KEYWORDS: Array<{ category: BusinessCategory; keywords: string[] }> = [
-  {
-    category: "F&B",
-    keywords: [
-      "kopi", "kafe", "cafe", "kedai", "warung", "resto", "restoran", "kuliner",
-      "makanan", "minuman", "kue", "bakery", "roti", "pastry", "sourdough",
-      "brioche", "katering", "catering", "dapur", "sambal", "teh", "jus", "hampers",
-    ],
-  },
-  {
-    category: "Fashion",
-    keywords: [
-      "fashion", "busana", "baju", "pakaian", "hijab", "kain", "butik", "sepatu",
-      "tas", "konveksi", "garmen", "tenun", "batik", "penjahit",
-    ],
-  },
-  {
-    category: "Kreatif",
-    keywords: [
-      "kreatif", "desain", "design", "kriya", "kerajinan", "seni", "musik",
-      "video", "foto", "ilustrasi", "percetakan", "sablon", "studio", "kemasan",
-    ],
-  },
-  {
-    category: "Jasa",
-    keywords: [
-      "jasa", "servis", "service", "laundry", "konsultan", "konsultasi",
-      "reparasi", "kursus", "pelatihan", "salon", "bengkel", "logistik", "ekspedisi",
-    ],
-  },
-  {
-    category: "Retail",
-    keywords: [
-      "retail", "toko", "grosir", "minimarket", "waralaba", "distributor",
-      "pemasok", "supplier", "dagang",
-    ],
-  },
-];
-
-const SEEKING_KEYWORDS: Array<{ label: (typeof ALLOWED_SEEKING)[number]; keywords: string[] }> = [
-  { label: "Modal Ekspansi", keywords: ["modal", "dana", "investor", "investasi", "pendanaan", "ekspansi"] },
-  { label: "Mitra Distribusi", keywords: ["distribusi", "distributor", "reseller", "retail", "suplai", "rantai dingin", "kemitraan", "kolaborasi"] },
-  { label: "Mitra Teknologi", keywords: ["teknologi", "digital", "aplikasi", "website", "sistem", "erp", "pos"] },
-  { label: "Mitra Pemasaran", keywords: ["pemasaran", "marketing", "promosi", "ekspor", "branding", "pasar"] },
-  { label: "Mitra Peralatan", keywords: ["peralatan", "alat", "mesin", "oven", "kendaraan", "cold storage"] },
-  { label: "Mentor Pendamping", keywords: ["mentor", "pendampingan", "sertifikasi", "bpom", "halal", "bimbingan", "pelatihan"] },
-];
-
-function hasWord(text: string, keyword: string): boolean {
-  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}\\b`, "i").test(text);
-}
-
-function splitSentences(text: string): string[] {
-  return text
-    .replace(/\r\n/g, "\n")
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function extractBusinessName(narrative: string): string {
-  const patterns = [
-    /^([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*){0,4})\s+(?:adalah|merupakan)\s+/m,
-    /(?:usaha|brand|bisnis|toko|kedai)\s+(?:kami\s+)?(?:bernama\s+)?([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*){0,3})/,
-    /Saat ini\s+([A-Z][\w&'.-]*(?:\s+[A-Z][\w&'.-]*){0,3})\s+sedang/,
-  ];
-  for (const pattern of patterns) {
-    const match = narrative.match(pattern);
-    if (match?.[1]) {
-      const candidate = match[1].trim();
-      if (candidate.length >= 3 && candidate.length <= 80) {
-        return candidate;
-      }
-    }
+function formatUpstreamError(status: number, model: string, detailText?: string): string {
+  const cleanDetail = detailText
+    ? detailText.replace(/\s+/g, " ").trim().slice(0, 140)
+    : "";
+  if (status === 401 || status === 403) {
+    return `API key AI ditolak (HTTP ${status}). Periksa CHAT_AI_API_KEY di .env.local.`;
   }
-  return "";
+  if (status === 404) {
+    return `Endpoint atau model "${model}" tidak ditemukan (HTTP 404). Periksa CHAT_AI_BASE_URL dan CHAT_AI_MODEL di .env.local.`;
+  }
+  if (status === 429) {
+    return "Kuota provider AI habis atau terlalu banyak permintaan (HTTP 429). Coba lagi sebentar lagi.";
+  }
+  if (status === 400 || status === 422) {
+    return `Provider AI menolak permintaan untuk model "${model}" (HTTP ${status})${cleanDetail ? `: ${cleanDetail}` : "."}`;
+  }
+  return `Provider AI sedang bermasalah (HTTP ${status}). Silakan coba lagi sebentar lagi.`;
 }
 
-function extractLocation(narrative: string): string {
-  const match = narrative.match(
-    /\bdi\s+([A-Z][\p{L}'’-]*(?:\s+[A-Z][\p{L}'’-]*){0,2}(?:,\s*[A-Z][\p{L}'’-]*(?:\s+[A-Z][\p{L}'’-]*){0,2})?)/u
-  );
-  return match?.[1]?.trim() ?? "";
-}
-
-function extractOwnerName(narrative: string): string {
-  const match = narrative.match(
-    /(?:didirikan|dibangun|dirintis|dikelola|dimiliki)\s+oleh\s+([A-Z][\p{L}'’-]*(?:\s+[A-Z][\p{L}'’-]*){0,3})|\boleh\s+([A-Z][\p{L}'’-]*(?:\s+[A-Z][\p{L}'’-]*){1,3})/u
-  );
-  return (match?.[1] || match?.[2] || "").trim();
-}
-
-function extractMilestones(sentences: string[]): BusinessMilestone[] {
-  const currentYear = new Date().getFullYear();
-  const byYear = new Map<number, BusinessMilestone>();
-
-  for (let sIdx = 0; sIdx < sentences.length; sIdx += 1) {
-    const sentence = sentences[sIdx];
-    const isIntroDefinition = sIdx === 0 && /\b(?:adalah|merupakan)\b/i.test(sentence);
-    const clauses = sentence.split(/,\s*(?=lalu\s+pada|kemudian\s+pada|dan\s+pada|serta\s+pada|tahun\s+\d{4})/i);
-    for (const clause of clauses) {
-      const yearMatch = clause.match(/\b((?:19|20)\d{2})\b/);
-      if (!yearMatch) continue;
-      const year = Number.parseInt(yearMatch[1], 10);
-      if (year < 1900 || year > currentYear) continue;
-      if (byYear.has(year) && isIntroDefinition) continue;
-
-      const cleaned = clause
-        .replace(/^(?:lalu|kemudian|dan|serta)\s+/i, "")
-        .replace(/^(?:perjalanan\s+kami\s+)?(?:pada\s+)?(?:tahun\s+)?\d{4}[,:]?\s*/i, "")
-        .trim();
-
-      const words = cleaned.split(/\s+/).filter(Boolean);
-      const titleBase = words.slice(0, 6).join(" ").replace(/[,.;:]+$/, "");
-      const title = titleBase
-        ? titleBase.charAt(0).toUpperCase() + titleBase.slice(1)
-        : `Perkembangan Tahun ${year}`;
-
-      // Prefer dedicated journey sentences over the opening intro sentence
-      if (!byYear.has(year) || !isIntroDefinition) {
-        byYear.set(year, {
-          year,
-          title,
-          description: clause.trim(),
-        });
-      }
+async function readErrorSnippet(res: Response): Promise<string> {
+  try {
+    const raw = await res.text();
+    try {
+      const parsed = JSON.parse(raw) as { error?: { message?: string }; message?: string };
+      return parsed?.error?.message || parsed?.message || raw.slice(0, 200);
+    } catch {
+      return raw.slice(0, 200);
     }
+  } catch {
+    return "";
+  }
+}
+
+function countBusinessFactSignals(text: string): number {
+  let signals = 0;
+  if (
+    /\b(?:kopi|kafe|cafe|kedai|warung|resto|kuliner|makanan|minuman|kue|bakery|roti|pastry|fashion|baju|batik|hijab|kriya|kerajinan|jasa|laundry|konsultan|retail|toko|distributor)\b/i.test(
+      text
+    )
+  ) {
+    signals += 1;
+  }
+  if (/\b(?:19|20)\d{2}\b/.test(text)) signals += 1;
+  if (/\bdi\s+[A-Z][\p{L}'’-]+/u.test(text)) signals += 1;
+  if (
+    /\b(?:memproduksi|menjual|melayani|pelanggan|pendapatan|biaya|gerai|didirikan|berdiri|perjalanan|produk|layanan)\b/i.test(
+      text
+    )
+  ) {
+    signals += 1;
+  }
+  if (/\b(?:mencari|mitra|distribusi|kemitraan|ekspansi|pendampingan|modal)\b/i.test(text)) {
+    signals += 1;
+  }
+  return signals;
+}
+
+function isConversationalQuery(text: string): boolean {
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (trimmed.endsWith("?")) return true;
+
+  const greetingOrQuestionStart =
+    /^(?:apa|apakah|bagaimana|gimana|kenapa|mengapa|siapa|kapan|dimana|di mana|berapa|bisa|bisakah|boleh|tolong|coba|jelaskan|kasih|beri|berikan|halo|hai|hi|hello|selamat|terima kasih|makasih|oke|ok|jadi|terus|nah|cek|evaluasi|analisis|review|saran|rekomendasi|menurut|bantu)\b/i;
+  if (greetingOrQuestionStart.test(lower)) return true;
+
+  return false;
+}
+
+function resolveIntent(text: string, mode: AssistantMode): "answer" | "draft" {
+  if (mode === "chat") return "answer";
+
+  const factSignals = countBusinessFactSignals(text);
+  const looksLikeQuestion = isConversationalQuery(text);
+  const explicitDraftRequest =
+    /\b(?:buatkan draf|buat draf|susun draf|isi form|generate draf|ekstrak cerita)\b/i.test(text);
+
+  if (mode === "draft") {
+    if (looksLikeQuestion && factSignals < 2 && text.length < 140) {
+      return "answer";
+    }
+    if (factSignals === 0 && text.length < 60) {
+      return "answer";
+    }
+    return "draft";
   }
 
-  return Array.from(byYear.values()).sort((a, b) => a.year - b.year);
+  if (explicitDraftRequest && (factSignals >= 2 || text.length >= 120)) {
+    return "draft";
+  }
+  if (looksLikeQuestion && factSignals < 3) {
+    return "answer";
+  }
+  if (text.length >= 140 && factSignals >= 2 && !looksLikeQuestion) {
+    return "draft";
+  }
+  return "answer";
 }
 
-function pickMatchingSentence(sentences: string[], keywords: string[]): string {
-  const matched = sentences.filter((s) => keywords.some((kw) => hasWord(s, kw)));
-  return matched.slice(0, 2).join(" ");
-}
-
-function buildFallbackDraft(narrative: string): Partial<AIDraftProfile> {
-  const sentences = splitSentences(narrative);
-  const name = extractBusinessName(narrative);
-  const location = extractLocation(narrative);
-  const ownerName = extractOwnerName(narrative);
-
-  let category: BusinessCategory | "" = "";
-  for (const group of CATEGORY_KEYWORDS) {
-    if (group.keywords.some((kw) => hasWord(narrative, kw))) {
-      category = group.category;
-      break;
-    }
+function buildDraftSummaryReply(draft: AIDraftProfile): string {
+  const parts: string[] = [];
+  if (draft.name || draft.category || draft.location) {
+    parts.push(
+      `Profil Bisnis (${[draft.name, draft.category, draft.location].filter(Boolean).join(", ")})`
+    );
+  }
+  if (draft.story || draft.milestones.length > 0) {
+    parts.push(`Cerita Usaha & ${draft.milestones.length} tonggak perjalanan`);
+  }
+  if (draft.bmc.length > 0) {
+    parts.push(`${draft.bmc.length} blok Business Model Canvas`);
+  }
+  if (draft.seeking.length > 0 || draft.seekingObjective) {
+    parts.push("Peluang Kemitraan");
   }
 
-  const allYears = Array.from(narrative.matchAll(/\b((?:19|20)\d{2})\b/g))
-    .map((m) => Number.parseInt(m[1], 10))
-    .filter((y) => y >= 1900 && y <= new Date().getFullYear());
-  const foundedYear = allYears.length > 0 ? Math.min(...allYears) : 0;
-
-  const description = sentences.slice(0, 2).join(" ");
-  const story = sentences.length > 2 ? sentences.slice(1).join(" ") : narrative;
-  const milestones = extractMilestones(sentences);
-
-  const seeking = SEEKING_KEYWORDS.filter((rule) =>
-    rule.keywords.some((kw) => hasWord(narrative, kw))
-  ).map((rule) => rule.label);
-
-  const seekingObjective = pickMatchingSentence(sentences, [
-    "mencari",
-    "mitra",
-    "kolaborasi",
-    "ekspansi",
-    "distribusi",
-    "pendampingan",
-    "sertifikasi",
-  ]);
-
-  const bmcCandidates: Array<{ label: string; value: string }> = [
-    {
-      label: "Mitra Utama",
-      value:
-        pickMatchingSentence(sentences, ["mitra", "kafe", "kedai kopi", "pemasok", "supplier", "bahan lokal", "distribusi"]) ||
-        "Pemasok bahan baku lokal dan mitra distribusi terkait operasional usaha.",
-    },
-    {
-      label: "Aktivitas Utama",
-      value:
-        pickMatchingSentence(sentences, ["memproduksi", "produksi", "memasok", "meluncurkan", "menjual", "layanan"]) ||
-        description,
-    },
-    {
-      label: "Sumber Daya Utama",
-      value:
-        pickMatchingSentence(sentences, ["bahan", "oven", "baker", "tim", "gerai", "dapur", "peralatan", "mesin", "tenaga"]) ||
-        "Tim operasional, fasilitas produksi, dan bahan baku pilihan sesuai standar usaha.",
-    },
-    {
-      label: "Proposisi Nilai",
-      value:
-        pickMatchingSentence(sentences, ["artisan", "organik", "tanpa pengawet", "rendah gula", "alami", "berkualitas", "unggulan", "unik"]) ||
-        description,
-    },
-    {
-      label: "Hubungan Pelanggan",
-      value:
-        pickMatchingSentence(sentences, ["pre-order", "whatsapp", "instagram", "b2b", "korporat", "hampers", "pelanggan"]) ||
-        "Komunikasi langsung melalui kanal pemesanan dan layanan pelanggan yang responsif.",
-    },
-    {
-      label: "Saluran",
-      value:
-        pickMatchingSentence(sentences, ["gerai", "whatsapp", "instagram", "antar instan", "online", "marketplace", "kafe", "toko"]) ||
-        "Penjualan langsung dan kanal digital yang digunakan usaha saat ini.",
-    },
-    {
-      label: "Segmen Pelanggan",
-      value:
-        pickMatchingSentence(sentences, ["pelanggan", "profesional", "keluarga", "kafe", "hotel", "b2b", "korporat", "konsumen"]) ||
-        "Konsumen ritel dan mitra bisnis yang membutuhkan produk utama usaha.",
-    },
-    {
-      label: "Struktur Biaya",
-      value:
-        pickMatchingSentence(sentences, ["biaya", "bahan baku", "tenaga", "utilitas", "kemasan", "operasional"]) ||
-        "Pengadaan bahan baku, operasional produksi, tenaga kerja, dan kemasan.",
-    },
-    {
-      label: "Sumber Pendapatan",
-      value:
-        pickMatchingSentence(sentences, ["pendapatan", "penjualan", "kontrak", "suplai", "hampers", "paket", "pesanan"]) ||
-        "Penjualan langsung produk/layanan utama dan pesanan kemitraan bisnis.",
-    },
-  ];
-
-  const bmc = bmcCandidates.filter((entry) => entry.value.trim().length > 0);
-
-  const suggestions: string[] = [
-    "Tinjau kembali setiap blok Business Model Canvas dan sesuaikan detail operasional dengan kondisi terbaru.",
-    "Lengkapi foto produk, cover gerai, dan logo usaha pada menu Profil Bisnis agar tampilan publik semakin meyakinkan.",
-    "Masukkan indikator pendapatan atau pertumbuhan secara manual di Profil Bisnis karena angka finansial tidak dibuat otomatis.",
-  ];
-  if (!name) suggestions.unshift("Isi nama resmi usaha pada menu Profil Bisnis.");
-  if (!location) suggestions.unshift("Lengkapi lokasi kota dan provinsi usaha.");
-
-  return {
-    name,
-    category,
-    location,
-    description,
-    story,
-    foundedYear,
-    owner: {
-      name: ownerName,
-      role: ownerName ? "Pendiri" : "Pemilik Usaha",
-      bio: ownerName
-        ? `${ownerName} memimpin pengembangan ${name || "usaha ini"}${location ? ` di ${location}` : ""}${foundedYear ? ` sejak ${foundedYear}` : ""}.`
-        : "",
-    },
-    milestones,
-    bmc,
-    seeking,
-    seekingObjective,
-    suggestions: suggestions.slice(0, 4),
-  };
+  return [
+    `Draf terstruktur telah disusun dari cerita usaha Anda mencakup: ${parts.join(", ")}.`,
+    "Data ini belum dimasukkan ke form dan belum disimpan. Silakan tinjau ringkasannya di bawah lalu klik Terapkan ke form jika sudah sesuai.",
+  ].join("\n\n");
 }
 
 export async function POST(request: NextRequest) {
@@ -548,7 +469,7 @@ export async function POST(request: NextRequest) {
     if (b.expires <= now) draftBuckets.delete(id);
   }
   const bucket = draftBuckets.get(user.id) ?? { count: 0, expires: now + 3_600_000 };
-  if (bucket.count >= 20) {
+  if (bucket.count >= 40) {
     return NextResponse.json(
       {
         error: {
@@ -562,7 +483,27 @@ export async function POST(request: NextRequest) {
   bucket.count += 1;
   draftBuckets.set(user.id, bucket);
 
-  let body: { narrative?: string };
+  const key = process.env.CHAT_AI_API_KEY?.trim();
+  if (!key) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "ai_unavailable",
+          message:
+            "AI belum dikonfigurasi. Pastikan CHAT_AI_API_KEY ada di frontend/.env.local lalu restart server Next.js.",
+        },
+      },
+      { status: 503 }
+    );
+  }
+
+  let body: {
+    narrative?: string;
+    mode?: AssistantMode;
+    stream?: boolean;
+    history?: ChatHistoryMessage[];
+    businessContext?: ActiveBusinessContext;
+  };
   try {
     body = await request.json();
   } catch {
@@ -572,30 +513,63 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const narrative = body?.narrative?.trim();
-  if (!narrative || narrative.length < 20) {
+  const narrative = body?.narrative?.trim() ?? "";
+  const mode: AssistantMode =
+    body?.mode === "chat" || body?.mode === "draft" ? body.mode : "auto";
+
+  if (narrative.length < 2) {
     return NextResponse.json(
-      { error: { code: "invalid_narrative", message: "Cerita usaha minimal 20 karakter." } },
+      {
+        error: {
+          code: "invalid_narrative",
+          message: "Tulis pertanyaan atau cerita usaha terlebih dahulu.",
+        },
+      },
       { status: 400 }
     );
   }
 
   if (narrative.length > 5000) {
     return NextResponse.json(
-      { error: { code: "invalid_narrative", message: "Cerita usaha maksimal 5000 karakter." } },
+      {
+        error: {
+          code: "invalid_narrative",
+          message: "Pesan maksimal 5000 karakter.",
+        },
+      },
       { status: 400 }
     );
   }
 
-  const key = process.env.CHAT_AI_API_KEY?.trim();
+  const intent = resolveIntent(narrative, mode);
   const base = (
     process.env.CHAT_AI_BASE_URL || "https://api.atria-asi.ai/v1"
   ).replace(/\/$/, "");
-  const model = process.env.CHAT_AI_MODEL || "Atria-Dawn-Preview";
+  const model = process.env.CHAT_AI_MODEL?.trim() || "Atria-Dawn-Preview";
 
-  if (key) {
-    try {
-      const upstream = await fetch(`${base}/chat/completions`, {
+  // 1. Conversational Q&A / Consultation — Real LLM with genuine SSE streaming
+  if (intent === "answer") {
+    const safeHistory: ChatHistoryMessage[] = Array.isArray(body.history)
+      ? body.history
+          .filter(
+            (m): m is ChatHistoryMessage =>
+              Boolean(m) &&
+              (m.role === "user" || m.role === "assistant") &&
+              typeof m.content === "string" &&
+              Boolean(m.content.trim())
+          )
+          .slice(-10)
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 1500) }))
+      : [];
+
+    const messagesPayload = [
+      { role: "system", content: buildChatSystemInstruction(body.businessContext) },
+      ...safeHistory,
+      { role: "user", content: narrative },
+    ];
+
+    const callChat = (useStream: boolean) =>
+      fetch(`${base}/chat/completions`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${key}`,
@@ -603,49 +577,337 @@ export async function POST(request: NextRequest) {
         },
         body: JSON.stringify({
           model,
-          temperature: 0.25,
-          max_tokens: 2400,
-          messages: [
-            { role: "system", content: SYSTEM_INSTRUCTION },
-            {
-              role: "user",
-              content: `Berikut narasi pemilik usaha:\n"""\n${narrative}\n"""`,
-            },
-          ],
+          stream: useStream,
+          max_tokens: 1400,
+          messages: messagesPayload,
         }),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(35_000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(50_000)]),
         cache: "no-store",
       });
 
-      if (upstream.ok) {
-        const data: unknown = await upstream.json();
-        const rawContent = extractRawMessageText(data);
-        const parsed = rawContent ? parseJsonObjectFromLLM(rawContent) : null;
-        if (parsed) {
-          const sanitized = sanitizeDraft(parsed);
-          return NextResponse.json(sanitized, {
-            headers: { "X-Lumora-AI-Source": "llm" },
-          });
-        }
-        console.warn("AI draft provider returned non-JSON content; using structured fallback");
-      } else {
-        console.warn("AI draft provider failed; using structured fallback", {
+    try {
+      const wantStream = body.stream === true;
+      let upstream = await callChat(wantStream);
+
+      // If provider rejects streaming parameter (400/422), retry once with non-streaming real LLM call
+      if (!upstream.ok && wantStream && (upstream.status === 400 || upstream.status === 422)) {
+        const firstErr = await readErrorSnippet(upstream);
+        console.warn("AI provider rejected streaming; retrying non-stream", {
           status: upstream.status,
           model,
+          detail: firstErr,
+        });
+        upstream = await callChat(false);
+      }
+
+      if (!upstream.ok) {
+        const detail = await readErrorSnippet(upstream);
+        console.error("Lumora AI chat upstream error", {
+          status: upstream.status,
+          base,
+          model,
+          detail,
+        });
+        return NextResponse.json(
+          {
+            error: {
+              code: upstream.status === 429 ? "rate_limited" : "ai_unavailable",
+              message: formatUpstreamError(upstream.status, model, detail),
+            },
+          },
+          { status: upstream.status === 429 ? 429 : 502 }
+        );
+      }
+
+      const contentType = upstream.headers.get("content-type") || "";
+      if (wantStream && upstream.body && !contentType.includes("application/json")) {
+        const reader = upstream.body.getReader();
+        const decoder = new TextDecoder();
+        const encoder = new TextEncoder();
+
+        const sseStream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            let buffer = "";
+            let inThink = false;
+            let pendingTag = "";
+            let emittedAny = false;
+
+            function emitText(rawChunk: string) {
+              if (!rawChunk) return;
+              let text = pendingTag + rawChunk;
+              pendingTag = "";
+              let out = "";
+
+              while (text.length > 0) {
+                if (inThink) {
+                  const endIdx = text.toLowerCase().indexOf("</think>");
+                  if (endIdx === -1) {
+                    pendingTag = text.slice(-8);
+                    text = "";
+                  } else {
+                    text = text.slice(endIdx + 8);
+                    inThink = false;
+                  }
+                } else {
+                  const startIdx = text.toLowerCase().indexOf("<think>");
+                  if (startIdx === -1) {
+                    const partial = text.lastIndexOf("<");
+                    if (
+                      partial !== -1 &&
+                      text.length - partial < 7 &&
+                      "<think>".startsWith(text.slice(partial).toLowerCase())
+                    ) {
+                      out += text.slice(0, partial);
+                      pendingTag = text.slice(partial);
+                    } else {
+                      out += text;
+                    }
+                    text = "";
+                  } else {
+                    out += text.slice(0, startIdx);
+                    text = text.slice(startIdx + 7);
+                    inThink = true;
+                  }
+                }
+              }
+
+              if (out) {
+                emittedAny = true;
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify({ type: "delta", text: out })}\n\n`)
+                );
+              }
+            }
+
+            function processLine(line: string) {
+              if (!line.startsWith("data:")) return;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") return;
+              try {
+                const parsed = JSON.parse(payload) as {
+                  error?: { message?: string };
+                  choices?: Array<{
+                    delta?: { content?: string };
+                    message?: { content?: string };
+                    text?: string;
+                  }>;
+                };
+                if (parsed.error?.message) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ type: "error", message: parsed.error.message })}\n\n`
+                    )
+                  );
+                  return;
+                }
+                const choice = parsed?.choices?.[0];
+                const delta =
+                  choice?.delta?.content ?? choice?.message?.content ?? choice?.text;
+                if (typeof delta === "string" && delta) {
+                  emitText(delta);
+                }
+              } catch {
+                // Ignore keep-alive comments or partial non-JSON lines
+              }
+            }
+
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+                const lines = buffer.split("\n");
+                buffer = lines.pop() ?? "";
+                for (const line of lines) {
+                  processLine(line.trimEnd());
+                }
+                if (done) {
+                  if (buffer.trim()) processLine(buffer.trimEnd());
+                  if (!inThink && pendingTag) {
+                    emittedAny = true;
+                    controller.enqueue(
+                      encoder.encode(
+                        `data: ${JSON.stringify({ type: "delta", text: pendingTag })}\n\n`
+                      )
+                    );
+                  }
+                  break;
+                }
+              }
+
+              if (!emittedAny) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({
+                      type: "error",
+                      message: `Model AI (${model}) tidak mengirimkan isi jawaban. Coba lagi atau periksa model di .env.local.`,
+                    })}\n\n`
+                  )
+                );
+              } else {
+                controller.enqueue(
+                  encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`)
+                );
+              }
+            } catch (streamErr) {
+              if (!request.signal.aborted) {
+                console.error("Lumora AI stream interrupted", {
+                  error: streamErr instanceof Error ? streamErr.message : String(streamErr),
+                });
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({
+                      type: "error",
+                      message: "Koneksi ke provider AI terputus saat streaming. Silakan coba lagi.",
+                    })}\n\n`
+                  )
+                );
+              }
+            } finally {
+              await reader.cancel().catch(() => {});
+              reader.releaseLock();
+              controller.close();
+            }
+          },
+          cancel() {
+            void reader.cancel().catch(() => {});
+          },
+        });
+
+        return new Response(sseStream, {
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-store, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-Lumora-AI-Source": "llm-stream",
+          },
         });
       }
+
+      const data: unknown = await upstream.json();
+      const reply = stripThinking(extractRawMessageText(data));
+      if (!reply) {
+        return NextResponse.json(
+          {
+            error: {
+              code: "ai_unavailable",
+              message: `Model AI (${model}) tidak mengembalikan teks jawaban. Silakan coba lagi.`,
+            },
+          },
+          { status: 502 }
+        );
+      }
+
+      return NextResponse.json(
+        { responseType: "answer", reply, draft: null },
+        { headers: { "X-Lumora-AI-Source": "llm" } }
+      );
     } catch (err) {
-      console.warn("AI draft provider request error; using structured fallback", {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      if (request.signal.aborted) {
+        return new Response(null, { status: 499 });
+      }
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error("Lumora AI chat network/timeout error", { base, model, error: errMsg });
+      return NextResponse.json(
+        {
+          error: {
+            code: "ai_unavailable",
+            message: `Gagal terhubung ke provider AI (${base}). Pastikan koneksi internet & CHAT_AI_BASE_URL benar.`,
+          },
+        },
+        { status: 502 }
+      );
     }
-  } else {
-    console.warn("CHAT_AI_API_KEY is unset; using structured fallback for draft-profile");
   }
 
-  // Resilient structured extraction from the user's real narrative so drafting stays available
-  const fallbackDraft = sanitizeDraft(buildFallbackDraft(narrative));
-  return NextResponse.json(fallbackDraft, {
-    headers: { "X-Lumora-AI-Source": "fallback" },
-  });
+  // 2. Structured Draft Generation — Real LLM only (no fake draft fallback)
+  try {
+    const upstream = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 2400,
+        messages: [
+          { role: "system", content: DRAFT_SYSTEM_INSTRUCTION },
+          {
+            role: "user",
+            content: `Berikut narasi pemilik usaha:\n"""\n${narrative}\n"""`,
+          },
+        ],
+      }),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(50_000)]),
+      cache: "no-store",
+    });
+
+    if (!upstream.ok) {
+      const detail = await readErrorSnippet(upstream);
+      console.error("Lumora AI draft upstream error", {
+        status: upstream.status,
+        base,
+        model,
+        detail,
+      });
+      return NextResponse.json(
+        {
+          error: {
+            code: upstream.status === 429 ? "rate_limited" : "ai_unavailable",
+            message: formatUpstreamError(upstream.status, model, detail),
+          },
+        },
+        { status: upstream.status === 429 ? 429 : 502 }
+      );
+    }
+
+    const data: unknown = await upstream.json();
+    const rawContent = extractRawMessageText(data);
+    const parsed = rawContent ? parseJsonObjectFromLLM(rawContent) : null;
+
+    if (!parsed) {
+      const plainReply = stripThinking(rawContent);
+      if (plainReply) {
+        // Model responded conversationally instead of JSON — return its real answer honestly
+        return NextResponse.json(
+          { responseType: "answer", reply: plainReply, draft: null },
+          { headers: { "X-Lumora-AI-Source": "llm" } }
+        );
+      }
+      return NextResponse.json(
+        {
+          error: {
+            code: "ai_unavailable",
+            message: `Model AI (${model}) tidak mengembalikan draf JSON yang valid. Silakan coba lagi.`,
+          },
+        },
+        { status: 502 }
+      );
+    }
+
+    const sanitized = sanitizeDraft(parsed);
+    return NextResponse.json(
+      {
+        responseType: "draft",
+        reply: buildDraftSummaryReply(sanitized),
+        draft: sanitized,
+      },
+      { headers: { "X-Lumora-AI-Source": "llm" } }
+    );
+  } catch (err) {
+    if (request.signal.aborted) {
+      return new Response(null, { status: 499 });
+    }
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error("Lumora AI draft network/timeout error", { base, model, error: errMsg });
+    return NextResponse.json(
+      {
+        error: {
+          code: "ai_unavailable",
+          message: `Gagal terhubung ke provider AI (${base}) saat menyusun draf. Coba lagi sebentar lagi.`,
+        },
+      },
+      { status: 502 }
+    );
+  }
 }

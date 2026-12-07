@@ -7,7 +7,7 @@ const content = {
   story: ["Cerita Usaha", "Ceritakan latar belakang usaha dan catat perjalanan serta pencapaian bisnis."],
   canvas: ["Business Model Canvas", "Susun sembilan blok model bisnis untuk profil yang dipilih."],
   saved: ["Peluang & Mitra", "Kelola kebutuhan kerja sama usaha dan profil bisnis yang kamu simpan."],
-  ai: ["Lumora AI", "Susun draft dari fakta usahamu, lalu tinjau hasilnya di setiap bagian workspace."],
+  ai: ["Lumora AI", "Susun informasi bisnis dari cerita usaha Anda."],
 } as const;
 export function WorkspacePageHeader({ view }: { view: WorkspaceView }) {
   if (!(view in content)) return null;

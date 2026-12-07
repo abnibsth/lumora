@@ -153,13 +153,13 @@ export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {
 
   ai: {
     visible: true,
-    eyebrow: "LUMORA AI",
-    heading: "AI yang membantu, bukan mengambil keputusan.",
+    eyebrow: "Lumora AI",
+    heading: "Asisten untuk mengembangkan bisnismu.",
     description:
-      "AI di LUMORA menyusun draf dan merangkum informasi yang sudah ada. Pemilik bisnis tetap memeriksa dan mengedit setiap hasilnya, dan tidak ada penilaian kelayakan yang dibuat otomatis.",
-    guardrailTitle: "Batas yang kami jaga",
+      "Dari menyusun profil usaha, mengembangkan model bisnis, hingga mempersiapkan peluang kemitraan. Mulai dengan percakapan sederhana bersama Lumora AI.",
+    guardrailTitle: "Keputusan tetap ada di tanganmu.",
     guardrailDescription:
-      "LUMORA tidak memberikan rekomendasi investasi atau menentukan kelayakan sebuah usaha.",
+      "Lumora AI membantu mengolah dan menyusun informasi usaha, tetapi tidak menentukan kelayakan bisnis atau memberikan rekomendasi investasi.",
   },
 
   finalCta: {

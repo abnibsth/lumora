@@ -1,8 +1,8 @@
 "use client";
 
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import type { AIDraftProfile, Business } from "@/types/business";
-import type { ProfileForm } from "@/lib/dashboard";
+import type { ProfileForm, WorkspaceView } from "@/lib/dashboard";
 import type { ProfileError } from "@/lib/profile-management";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,9 @@ export function WorkspaceDomainEditor({
   emailVerified,
   hasProfile = true,
   onCreateProfile,
+  businessId,
   businessName,
+  businessSelector,
   bookmarks = [],
   bookmarksError,
   onBookmarksChange,
@@ -31,6 +33,7 @@ export function WorkspaceDomainEditor({
   onApply,
   onBusyChange,
   onSessionExpired,
+  onNavigateView,
   errors = [],
 }: {
   view: "story" | "canvas" | "saved" | "ai";
@@ -41,7 +44,9 @@ export function WorkspaceDomainEditor({
   hasProfile?: boolean;
   onCreateProfile?: () => void;
   emailVerified: boolean;
+  businessId?: string;
   businessName?: string;
+  businessSelector?: ReactNode;
   bookmarks?: Business[];
   bookmarksError?: string | null;
   onBookmarksChange?: (businesses: Business[]) => void;
@@ -53,6 +58,7 @@ export function WorkspaceDomainEditor({
   onApply: (draft: AIDraftProfile) => void;
   onBusyChange: (busy: boolean) => void;
   onSessionExpired: () => void;
+  onNavigateView?: (view: WorkspaceView) => void;
 }) {
   if (view === "saved") {
     return (
@@ -95,8 +101,27 @@ export function WorkspaceDomainEditor({
     );
   }
 
+  if (view === "ai") {
+    return (
+      <AIDraftPanel
+        emailVerified={emailVerified}
+        disabled={disabled}
+        dirty={dirty}
+        creating={creating}
+        businessId={businessId}
+        form={form}
+        businessName={businessName}
+        businessSelector={businessSelector}
+        onApply={onApply}
+        onSessionExpired={onSessionExpired}
+        onBusyChange={onBusyChange}
+        onNavigateView={onNavigateView}
+      />
+    );
+  }
+
   return (
-    <Card className={`gap-5 border-line/60 shadow-none ${view === "canvas" ? "p-3.5 sm:p-5 lg:p-6" : "p-5 sm:p-6"}`}>
+    <Card className="gap-5 border-line/60 p-3.5 shadow-none sm:p-5 lg:p-6">
       <p className="text-xs leading-6 text-muted">
         {creating
           ? "Draft baru — belum tersimpan di server. Simpan pertama memerlukan data inti Profil Bisnis dan cerita."
@@ -104,35 +129,20 @@ export function WorkspaceDomainEditor({
           ? "Ada perubahan belum disimpan pada bisnis ini. Simpan halaman ini tidak membuang perubahan halaman lain."
           : "Data terhubung ke profil bisnis yang dipilih."}
       </p>
-      {view === "ai" ? (
-        <>
-          <AIDraftPanel
-            emailVerified={emailVerified}
-            disabled={disabled}
-            onApply={onApply}
-            onSessionExpired={onSessionExpired}
-            onBusyChange={onBusyChange}
-          />
-          <p className="text-xs leading-6 text-muted">
-            Hasil AI belum disimpan. Tinjau setiap bagian melalui Profil Bisnis, Cerita Usaha, BMC, dan Peluang & Mitra.
-          </p>
-        </>
-      ) : (
-        <form noValidate onSubmit={onSubmit} className="space-y-5">
-          <fieldset disabled={disabled} className="min-w-0">
-            <legend className="sr-only">Editor model bisnis</legend>
-            <NineBlockCanvas items={form.bmc} disabled={disabled} onChange={(bmc) => onChange({ ...form, bmc })} />
-          </fieldset>
-          <div className="flex flex-wrap gap-3 border-t border-line/60 pt-4">
-            <Button type="submit" disabled={disabled} className="min-h-11 bg-forest px-4 text-white">
-              {disabled ? "Memproses..." : creating ? "Simpan draft pertama" : "Simpan model bisnis"}
-            </Button>
-            <Button type="button" disabled={disabled} variant="outline" onClick={onPreview} className="min-h-11 border-line px-4 text-forest">
-              Preview profil
-            </Button>
-          </div>
-        </form>
-      )}
+      <form noValidate onSubmit={onSubmit} className="space-y-5">
+        <fieldset disabled={disabled} className="min-w-0">
+          <legend className="sr-only">Editor model bisnis</legend>
+          <NineBlockCanvas items={form.bmc} disabled={disabled} onChange={(bmc) => onChange({ ...form, bmc })} />
+        </fieldset>
+        <div className="flex flex-wrap gap-3 border-t border-line/60 pt-4">
+          <Button type="submit" disabled={disabled} className="min-h-11 bg-forest px-4 text-white">
+            {disabled ? "Memproses..." : creating ? "Simpan draft pertama" : "Simpan model bisnis"}
+          </Button>
+          <Button type="button" disabled={disabled} variant="outline" onClick={onPreview} className="min-h-11 border-line px-4 text-forest">
+            Preview profil
+          </Button>
+        </div>
+      </form>
     </Card>
   );
 }

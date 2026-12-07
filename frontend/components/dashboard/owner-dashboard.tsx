@@ -2,8 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { BusinessAnalyticsView } from "./business-analytics-view";
 import { AccountSettings } from "./account-settings";
 import { WorkspaceShell } from "./workspace-shell";
@@ -279,8 +287,13 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
       </div>
     ) : null}
     {view === "overview" ? <><DashboardOverview name={accountUser.name} total={listing.total} savedCount={bookmarks.length} profile={selected} businesses={listing.items} profilesError={profilesError} bookmarksError={bookmarksError} onSelect={(id) => { const target = ownedItems.find((item) => item.id === id); if (target) editor.guardLeaving(() => { setSelectedId(id); navigate("overview", id); }); }} onCreate={create} onEdit={(section, focusFieldId) => { if (selected) edit(selected, section, focusFieldId); }} onSaved={() => changeView("saved")} onAnalytics={() => changeView("analytics")} onRetry={() => { void reloadProfiles(1); }} busy={busy} />{!profilesError && listing.total > 0 ? <BusinessList {...listProps} preview /> : null}{!profilesError && listing.total > 3 ? <Button variant="ghost" onClick={() => navigate("profiles")} className="mt-3 h-9 text-xs font-medium text-[#123C30] hover:bg-[#EDF4EE]">Lihat semua profil</Button> : null}</> : null}
-    <div hidden={!["profiles", ...editorViews].includes(view)} className="w-full min-w-0"><WorkspacePageHeader view={view} />
-      {ownedItems.length > 0 ? <div className="mb-5"><label htmlFor="workspace-profile" className="mr-3 text-xs font-medium text-[#5C6B63]">Profil bisnis</label><select id="workspace-profile" value={invalidBusiness ? "" : editor.open ? editor.editing?.id || "new" : selected?.id || ""} disabled={busy} onChange={(event) => { const target = ownedItems.find((item) => item.id === event.target.value); if (target) edit(target, sectionFor(view)); }} className="h-9 max-w-full rounded-md border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#172720]">{editor.open && !editor.editing ? <option value="new">Draft baru — belum tersimpan</option> : null}<option value="" disabled>Pilih profil bisnis</option>{ownedItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div> : editor.open ? <p className="mb-5 text-xs font-medium text-[#123C30]">Draft baru — belum tersimpan</p> : null}
+    <div hidden={!["profiles", ...editorViews].includes(view)} className="w-full min-w-0">
+      {view !== "ai" ? (
+        <>
+          <WorkspacePageHeader view={view} />
+          {ownedItems.length > 0 ? <div className="mb-5"><label htmlFor="workspace-profile" className="mr-3 text-xs font-medium text-[#5C6B63]">Profil bisnis</label><select id="workspace-profile" value={invalidBusiness ? "" : editor.open ? editor.editing?.id || "new" : selected?.id || ""} disabled={busy} onChange={(event) => { const target = ownedItems.find((item) => item.id === event.target.value); if (target) edit(target, sectionFor(view)); }} className="h-9 max-w-full rounded-md border border-[#E3E7E2] bg-white px-3 text-xs font-medium text-[#172720]">{editor.open && !editor.editing ? <option value="new">Draft baru — belum tersimpan</option> : null}<option value="" disabled>Pilih profil bisnis</option>{ownedItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div> : editor.open ? <p className="mb-5 text-xs font-medium text-[#123C30]">Draft baru — belum tersimpan</p> : null}
+        </>
+      ) : null}
       {invalidBusiness ? <p role="alert" className="mb-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">Profil pada URL tidak ditemukan dalam data milik akun ini. Pilih profil yang tersedia; tidak ada profil lain yang dibuka otomatis.</p> : null}
       <div hidden={!editorVisible} className="w-full min-w-0">{editor.open ? <>
         <div hidden={view !== "profiles"} className="w-full min-w-0">{view === "profiles" ? <BusinessEditor focusField={editorFocusField} validationErrors={validationErrors} key={editor.generation} form={editor.form} section={editor.section} editingName={editor.editing?.name} dirty={editor.dirty} saving={saving} onChange={editor.setForm} onSection={editor.setSection} onSubmit={save} onCancel={editor.close} onSessionExpired={expired} onBusyChange={editor.setBusy} onPreview={() => setPreview({ business: previewFromForm(editor.form, editor.editing), unsaved: editor.dirty || !editor.editing })} onWorkspace={changeView} /> : null}</div>
@@ -294,7 +307,61 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
                 disabled={busy}
                 dirty={editor.dirty}
                 creating={!editor.editing}
+                businessId={editor.editing?.id || "new"}
                 businessName={editor.editing?.name}
+                businessSelector={
+                  domain === "ai" && ownedItems.length > 0 ? (
+                    <Select
+                      value={
+                        invalidBusiness
+                          ? ""
+                          : editor.open
+                            ? editor.editing?.id || "new"
+                            : selected?.id || ""
+                      }
+                      disabled={busy}
+                      onValueChange={(value) => {
+                        const target = ownedItems.find((item) => item.id === value);
+                        if (target) edit(target, sectionFor(view));
+                      }}
+                    >
+                      <SelectTrigger
+                        id="workspace-profile-ai"
+                        aria-label="Pilih profil bisnis"
+                        className="h-9 min-w-[180px] max-w-[260px] rounded-lg border border-[#E4E7E5] bg-white px-3 text-[13px] font-medium text-[#171717] shadow-none hover:bg-[#FCFDFB] focus-visible:border-[#123C30] focus-visible:ring-2 focus-visible:ring-[#123C30]/10 data-[size=default]:h-9 sm:min-w-[210px]"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <Store className="size-4 shrink-0 text-[#6B7280]" aria-hidden="true" />
+                          <SelectValue placeholder="Pilih profil bisnis" />
+                        </span>
+                      </SelectTrigger>
+                      <SelectContent
+                        position="popper"
+                        align="start"
+                        className="rounded-lg border border-[#E4E7E5] bg-white p-1 text-[#171717] shadow-sm ring-0"
+                      >
+                        {editor.open && !editor.editing ? (
+                          <SelectItem value="new" className="rounded-md py-2 text-[13px] text-[#171717]">
+                            Draft baru (belum tersimpan)
+                          </SelectItem>
+                        ) : null}
+                        {ownedItems.map((item) => (
+                          <SelectItem
+                            key={item.id}
+                            value={item.id}
+                            className="rounded-md py-2 text-[13px] text-[#171717] focus:bg-[#F7F8F5] focus:text-[#171717]"
+                          >
+                            {item.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : domain === "ai" && editor.open ? (
+                    <span className="text-[13px] font-medium text-[#123C30]">
+                      Draft baru (belum tersimpan)
+                    </span>
+                  ) : undefined
+                }
                 bookmarks={bookmarks}
                 bookmarksError={bookmarksError}
                 onBookmarksChange={setBookmarks}
@@ -306,6 +373,7 @@ export function OwnerDashboard({ user, initialBusinesses, initialBookmarks, prof
                 onApply={editor.apply}
                 onBusyChange={editor.setBusy}
                 onSessionExpired={expired}
+                onNavigateView={changeView}
               />
             ) : null}
           </div>
