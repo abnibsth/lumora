@@ -399,19 +399,25 @@ export async function draftProfileApi(
   }
 > {
   try {
-    const res = await fetch("/api/ai/draft-profile", {
+    const payload: Record<string, unknown> = { narrative };
+    if (options?.mode !== undefined) payload.mode = options.mode;
+    if (options?.stream !== undefined) payload.stream = options.stream;
+    if (options?.history !== undefined) payload.history = options.history;
+    if (options?.businessContext !== undefined) {
+      payload.businessContext = options.businessContext;
+    }
+
+    const init: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      signal: options?.signal,
-      body: JSON.stringify({
-        narrative,
-        mode: options?.mode ?? "auto",
-        stream: options?.stream ?? false,
-        history: options?.history,
-        businessContext: options?.businessContext,
-      }),
-    });
+      body: JSON.stringify(payload),
+    };
+    if (options?.signal) {
+      init.signal = options.signal;
+    }
+
+    const res = await fetch("/api/ai/draft-profile", init);
 
     const contentType = res.headers.get("content-type") || "";
 
