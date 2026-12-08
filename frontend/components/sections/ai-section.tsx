@@ -57,6 +57,7 @@ export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
   const copyTimerRef = useRef<number | null>(null);
+  const msgSeqRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -94,11 +95,11 @@ export function AiSection({ content }: { content?: HomepageContent["ai"] }) {
     if (controllerRef.current || !text.trim()) return;
     const trimmed = text.trim();
     const userMsg = {
-      id: `u-${Date.now()}`,
+      id: `u-${++msgSeqRef.current}`,
       role: "user" as const,
       content: trimmed,
     };
-    const assistantId = `a-${Date.now() + 1}`;
+    const assistantId = `a-${++msgSeqRef.current}`;
     const nextHistory = [
       ...messages.filter((m) => m.content.trim()),
       userMsg,

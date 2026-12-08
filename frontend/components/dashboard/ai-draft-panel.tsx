@@ -3,6 +3,7 @@
 import Image from "next/image";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -175,8 +176,12 @@ export function AIDraftPanel({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
   const copyTimerRef = useRef<number | null>(null);
+  const msgSeqRef = useRef(0);
 
-  const messages = threadsByBusiness[threadKey] ?? [];
+  const messages = useMemo(
+    () => threadsByBusiness[threadKey] ?? [],
+    [threadsByBusiness, threadKey]
+  );
   const isEmpty = messages.length === 0;
   const activeName = businessName || form?.name?.trim() || "bisnis Anda";
 
@@ -270,8 +275,8 @@ export function AIDraftPanel({
     }
     const history = cleanedHistory.slice(-10);
 
-    const userMsgId = `u-${Date.now()}`;
-    const assistantMsgId = `a-${Date.now() + 1}`;
+    const userMsgId = `u-${++msgSeqRef.current}`;
+    const assistantMsgId = `a-${++msgSeqRef.current}`;
 
     stickToBottomRef.current = true;
     if (rawText === undefined) setInput("");
